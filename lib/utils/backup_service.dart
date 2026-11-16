@@ -154,6 +154,9 @@ class BackupService {
         'settlementTransactionIds': d.settlementTransactionIds,
         'walletId': d.walletId,
         'originTransactionId': d.originTransactionId,
+        'additions': d.additions
+            .map((a) => {'amount': a.amount, 'date': a.date.toIso8601String(), 'note': a.note})
+            .toList(),
       };
 
   static DebtModel _debtFromMap(Map<String, dynamic> m) => DebtModel(
@@ -170,5 +173,13 @@ class BackupService {
             (m['settlementTransactionIds'] as List?)?.map((e) => e as String).toList() ?? const [],
         walletId: m['walletId'] as String?,
         originTransactionId: m['originTransactionId'] as String?,
+        additions: (m['additions'] as List?)
+                ?.map((e) => DebtAddition(
+                      amount: (e['amount'] as num).toDouble(),
+                      date: DateTime.parse(e['date'] as String),
+                      note: e['note'] as String?,
+                    ))
+                .toList() ??
+            const [],
       );
 }

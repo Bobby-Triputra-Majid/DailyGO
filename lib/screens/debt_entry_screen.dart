@@ -106,13 +106,25 @@ class _DebtEntryScreenState extends State<DebtEntryScreen> {
           ],
           const SizedBox(height: 20),
           AmountField(controller: _amountCtrl, label: 'Jumlah', onChanged: (_) => setState(() {})),
-          const SizedBox(height: 20),
-          WalletDropdown(
-            wallets: context.watch<WalletProvider>().wallets,
-            value: _walletId,
-            label: _direction == DebtDirection.theyOweMe ? 'Diambil dari dompet' : 'Masuk ke dompet',
-            onChanged: (v) => setState(() => _walletId = v),
-          ),
+          if (_isEdit)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                'Mengubah jumlah tidak mengubah saldo dompet — hanya catatan utang/piutangnya.',
+                style: TextStyle(fontSize: 12, color: colorScheme.onSurfaceVariant),
+              ),
+            ),
+          // An old debt recorded before dompet tracking has no wallet
+          // transaction to move, so picking a dompet here would do nothing.
+          if (!_isEdit || widget.existing!.originTransactionId != null) ...[
+            const SizedBox(height: 20),
+            WalletDropdown(
+              wallets: context.watch<WalletProvider>().wallets,
+              value: _walletId,
+              label: _direction == DebtDirection.theyOweMe ? 'Diambil dari dompet' : 'Masuk ke dompet',
+              onChanged: (v) => setState(() => _walletId = v),
+            ),
+          ],
           const SizedBox(height: 20),
           InkWell(
             onTap: _pickDate,

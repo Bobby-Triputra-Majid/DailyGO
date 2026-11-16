@@ -62,7 +62,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
     // period — otherwise it'd look like it resets to 0 every time the
     // period rolls over, even though past income (e.g. savings) is still
     // really there.
-    final allTimeBalance = provider.totalAllTime(TxType.income) - provider.totalAllTime(TxType.expense);
+    // Includes the wallet rows booked for piutang/utang creation, so it
+    // always matches Total Dompet (see FinanceProvider.allTimeBalance).
+    final allTimeBalance = provider.allTimeBalance;
 
     var recentTxs = provider.transactionsInRange(range, excludeGroupLabel: tripGrabLabel);
     if (_query.isNotEmpty) {

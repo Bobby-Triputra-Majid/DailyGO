@@ -80,11 +80,10 @@ class AssetProvider extends ChangeNotifier {
   /// does take Rp100.000 out of some dompet right now, same as borrowing
   /// (utang) really does put money into one. Tagged [TransactionModel.isTransfer]
   /// so it still moves [DebtModel.walletId]'s balance without counting as
-  /// real income/expense in Saldo/Laporan — lending cash out isn't a
-  /// loss, it's just turning cash into a receivable. Shared by [addDebt]
-  /// and [updateDebt] so an edit to the amount/direction/wallet/date
-  /// keeps this transaction in sync instead of leaving a stale one
-  /// behind. No-op for a legacy debt that has no [DebtModel.walletId] set.
+  /// real income/expense in Pemasukan/Laporan — lending cash out isn't a
+  /// loss, it's just turning cash into a receivable. Only used by
+  /// [addDebt]; edits go through [updateDebt], which deliberately leaves
+  /// the booked amount alone.
   Future<void> _syncOriginTransaction(DebtModel debt, FinanceProvider financeProvider) async {
     final walletId = debt.walletId;
     if (walletId == null) return;
@@ -139,8 +138,29 @@ class AssetProvider extends ChangeNotifier {
     return debt;
   }
 
+  /// Saves edits to a debt record. Editing is bookkeeping, not new money
+  /// changing hands, so it never creates a wallet transaction and never
+  /// changes the amount of the one booked at creation — e.g. an utang
+  /// that grows from Rp700.000 to Rp800.000 (interest, a correction)
+  /// doesn't mean another Rp100.000 landed in the dompet. Only the
+  /// existing origin row's dompet/date/direction/label follow the edit.
+  /// A legacy debt with no origin row stays without one (previously an
+  /// edit booked its full amount into Cash as if it were just borrowed).
   Future<void> updateDebt(DebtModel debt, FinanceProvider financeProvider) async {
-    await _syncOriginTransaction(debt, financeProvider);
+    final origin = debt.originTransactionId == null ? null : HiveBoxes.transactions.get(debt.originTransactionId);
+    if (origin == null) {
+      debt.originTransactionId = null;
+      debt.walletId = null;
+    } else {
+      final isReceivable = debt.direction == DebtDirection.theyOweMe;
+      origin
+        ..type = isReceivable ? TxType.expense : TxType.income
+        ..categoryId = isReceivable ? 'piutang_keluar' : 'utang_masuk'
+        ..date = debt.date
+        ..note = isReceivable ? 'Piutang ke ${debt.personName}' : 'Utang dari ${debt.personName}'
+        ..walletId = debt.walletId ?? origin.walletId;
+      await financeProvider.updateTransaction(origin);
+    }
     await HiveBoxes.debts.put(debt.id, debt);
     _sortedDebtsCache = null;
     notifyListeners();
@@ -181,6 +201,25 @@ class AssetProvider extends ChangeNotifier {
     for (final d in matching) {
       await HiveBoxes.debts.delete(d.id);
     }
+    _sortedDebtsCache = null;
+    notifyListeners();
+  }
+
+  /// "Tambah Tagihan" — grows an existing utang (e.g. another purchase
+  /// on Spaylater this month) instead of creating a new record. No dompet
+  /// moves: the goods were bought on credit, and the money only leaves a
+  /// dompet when the utang is paid (Bayar Sebagian / Tandai Lunas books
+  /// that as a real expense). The origin wallet row, if any, is left
+  /// alone for the same reason.
+  Future<void> addToDebt(DebtModel debt, double amount, {String? note}) async {
+    if (debt.isPaid || amount <= 0) return;
+    final trimmed = note?.trim();
+    debt.amount += amount;
+    debt.additions = [
+      ...debt.additions,
+      DebtAddition(amount: amount, date: nowWib(), note: (trimmed == null || trimmed.isEmpty) ? null : trimmed),
+    ];
+    await HiveBoxes.debts.put(debt.id, debt);
     _sortedDebtsCache = null;
     notifyListeners();
   }

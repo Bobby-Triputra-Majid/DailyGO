@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+
 import '../models/debt_model.dart';
 import '../models/wallet_model.dart';
 import '../providers/asset_provider.dart';
@@ -33,6 +34,7 @@ class DebtTile extends StatelessWidget {
     } else {
       subtitle = formatShortDate(debt.date);
     }
+    if (debt.additions.isNotEmpty) subtitle += ' • ${debt.additions.length}x tambah tagihan';
 
     return ListTile(
       onTap: onTap,
@@ -41,10 +43,7 @@ class DebtTile extends StatelessWidget {
         child: Icon(isReceivable ? Icons.call_received : Icons.call_made, color: color, size: 20),
       ),
       title: Text(debt.note != null && debt.note!.isNotEmpty ? debt.note! : 'Catatan'),
-      subtitle: Text(
-        subtitle,
-        style: debt.isPaid ? TextStyle(color: colorScheme.onSurfaceVariant) : null,
-      ),
+      subtitle: Text(subtitle, style: debt.isPaid ? TextStyle(color: colorScheme.onSurfaceVariant) : null),
       trailing: Text(
         formatRupiah(debt.isPaid ? debt.amount : debt.remaining),
         style: TextStyle(
@@ -59,62 +58,87 @@ class DebtTile extends StatelessWidget {
 
 /// Bottom sheet with actions for one debt record: pay it off (fully or
 /// in part), edit it, or delete it.
-void showDebtActions(
-  BuildContext context,
-  AssetProvider assetProvider,
-  FinanceProvider financeProvider,
-  DebtModel debt,
-) {
+void showDebtActions(BuildContext context, AssetProvider assetProvider, FinanceProvider financeProvider, DebtModel debt) {
   showModalBottomSheet(
     context: context,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+    isScrollControlled: true,
     builder: (ctx) => SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          ListTile(
-            title: Text(debt.personName, style: const TextStyle(fontWeight: FontWeight.bold)),
-            subtitle: Text(
-              debt.paidAmount > 0 && !debt.isPaid
-                  ? 'Sisa ${formatRupiah(debt.remaining)} dari ${formatRupiah(debt.amount)}'
-                  : formatRupiah(debt.amount),
-            ),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.8),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                title: Text(debt.personName, style: const TextStyle(fontWeight: FontWeight.bold)),
+                subtitle: Text(
+                  debt.paidAmount > 0 && !debt.isPaid
+                      ? 'Sisa ${formatRupiah(debt.remaining)} dari ${formatRupiah(debt.amount)}'
+                      : formatRupiah(debt.amount),
+                ),
+              ),
+              if (!debt.isPaid) ...[
+                if (debt.direction == DebtDirection.iOweThem)
+                  ListTile(
+                    leading: const Icon(Icons.add_circle_outline),
+                    title: const Text('Tambah Tagihan'),
+                    subtitle: const Text('Tambah ke utang ini tanpa buat baris baru'),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      _showAddToDebtDialog(context, assetProvider, debt);
+                    },
+                  ),
+                ListTile(
+                  leading: const Icon(Icons.check_circle_outline),
+                  title: const Text('Tandai Lunas'),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _showMarkPaidDialog(context, assetProvider, financeProvider, debt);
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.payments_outlined),
+                  title: const Text('Bayar Sebagian'),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _showPartialPaymentDialog(context, assetProvider, financeProvider, debt);
+                  },
+                ),
+              ],
+              if (debt.additions.isNotEmpty)
+                ExpansionTile(
+                  leading: const Icon(Icons.receipt_long_outlined),
+                  title: Text('Riwayat tambah tagihan (${debt.additions.length})'),
+                  children: [
+                    for (final a in debt.additions.reversed)
+                      ListTile(
+                        dense: true,
+                        title: Text(a.note ?? 'Tambah tagihan'),
+                        subtitle: Text(formatShortDate(a.date)),
+                        trailing: Text('+${formatRupiah(a.amount)}'),
+                      ),
+                  ],
+                ),
+              ListTile(
+                leading: const Icon(Icons.edit_outlined),
+                title: const Text('Edit'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  Navigator.push(context, MaterialPageRoute(builder: (_) => DebtEntryScreen(existing: debt)));
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.delete_outline, color: Colors.red),
+                title: const Text('Hapus', style: TextStyle(color: Colors.red)),
+                onTap: () {
+                  assetProvider.deleteDebt(debt.id, financeProvider);
+                  Navigator.pop(ctx);
+                },
+              ),
+            ],
           ),
-          if (!debt.isPaid) ...[
-            ListTile(
-              leading: const Icon(Icons.check_circle_outline),
-              title: const Text('Tandai Lunas'),
-              onTap: () {
-                Navigator.pop(ctx);
-                _showMarkPaidDialog(context, assetProvider, financeProvider, debt);
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.payments_outlined),
-              title: const Text('Bayar Sebagian'),
-              onTap: () {
-                Navigator.pop(ctx);
-                _showPartialPaymentDialog(context, assetProvider, financeProvider, debt);
-              },
-            ),
-          ],
-          ListTile(
-            leading: const Icon(Icons.edit_outlined),
-            title: const Text('Edit'),
-            onTap: () {
-              Navigator.pop(ctx);
-              Navigator.push(context, MaterialPageRoute(builder: (_) => DebtEntryScreen(existing: debt)));
-            },
-          ),
-          ListTile(
-            leading: const Icon(Icons.delete_outline, color: Colors.red),
-            title: const Text('Hapus', style: TextStyle(color: Colors.red)),
-            onTap: () {
-              assetProvider.deleteDebt(debt.id, financeProvider);
-              Navigator.pop(ctx);
-            },
-          ),
-        ],
+        ),
       ),
     ),
   );
@@ -122,12 +146,7 @@ void showDebtActions(
 
 /// Asks which dompet the full remaining amount lands in (or comes out
 /// of, for a utang) before settling the debt.
-void _showMarkPaidDialog(
-  BuildContext context,
-  AssetProvider assetProvider,
-  FinanceProvider financeProvider,
-  DebtModel debt,
-) {
+void _showMarkPaidDialog(BuildContext context, AssetProvider assetProvider, FinanceProvider financeProvider, DebtModel debt) {
   final wallets = context.read<WalletProvider>().wallets;
   var walletId = wallets.isNotEmpty ? wallets.first.id : kWalletCash;
   showDialog(
@@ -165,12 +184,7 @@ void _showMarkPaidDialog(
 /// capped at what's still owed; paying the full remaining amount here
 /// settles the debt exactly like "Tandai Lunas" would. Also asks which
 /// dompet the money moves through, same as "Tandai Lunas".
-void _showPartialPaymentDialog(
-  BuildContext context,
-  AssetProvider assetProvider,
-  FinanceProvider financeProvider,
-  DebtModel debt,
-) {
+void _showPartialPaymentDialog(BuildContext context, AssetProvider assetProvider, FinanceProvider financeProvider, DebtModel debt) {
   final ctrl = TextEditingController();
   final wallets = context.read<WalletProvider>().wallets;
   var walletId = wallets.isNotEmpty ? wallets.first.id : kWalletCash;
@@ -188,20 +202,13 @@ void _showPartialPaymentDialog(
             children: [
               Text('Sisa utang: ${formatRupiah(debt.remaining)}'),
               const SizedBox(height: 12),
-              AmountField(
-                controller: ctrl,
-                label: 'Jumlah dibayar sekarang',
-                onChanged: (_) => setState(() {}),
-              ),
+              AmountField(controller: ctrl, label: 'Jumlah dibayar sekarang', onChanged: (_) => setState(() {})),
               const SizedBox(height: 14),
               WalletDropdown(wallets: wallets, value: walletId, onChanged: (v) => setState(() => walletId = v)),
               if (tooMuch)
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
-                  child: Text(
-                    'Tidak boleh lebih dari sisa utang.',
-                    style: TextStyle(color: Theme.of(ctx).colorScheme.error, fontSize: 12),
-                  ),
+                  child: Text('Tidak boleh lebih dari sisa utang.', style: TextStyle(color: Theme.of(ctx).colorScheme.error, fontSize: 12)),
                 ),
             ],
           ),
@@ -215,6 +222,59 @@ void _showPartialPaymentDialog(
                       Navigator.pop(ctx);
                     },
               child: const Text('Bayar'),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+}
+
+/// Asks how much to add onto an existing utang (e.g. a new purchase on
+/// Spaylater) plus an optional note for what it was. No dompet changes
+/// until the utang is actually paid.
+void _showAddToDebtDialog(BuildContext context, AssetProvider assetProvider, DebtModel debt) {
+  final amountCtrl = TextEditingController();
+  final noteCtrl = TextEditingController();
+  showDialog(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setState) {
+        final entered = parseFormattedAmount(amountCtrl.text);
+        return AlertDialog(
+          title: const Text('Tambah Tagihan'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Sisa utang sekarang: ${formatRupiah(debt.remaining)}'),
+              const SizedBox(height: 12),
+              AmountField(controller: amountCtrl, label: 'Jumlah tambahan', onChanged: (_) => setState(() {})),
+              const SizedBox(height: 12),
+              TextField(
+                controller: noteCtrl,
+                decoration: const InputDecoration(labelText: 'Catatan (opsional)', hintText: 'mis. beli sepatu'),
+              ),
+              if (entered > 0)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Text(
+                    'Sisa utang jadi ${formatRupiah(debt.remaining + entered)}. Saldo dompet tidak berubah.',
+                    style: TextStyle(fontSize: 12, color: Theme.of(ctx).colorScheme.onSurfaceVariant),
+                  ),
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
+            FilledButton(
+              onPressed: entered <= 0
+                  ? null
+                  : () {
+                      assetProvider.addToDebt(debt, entered, note: noteCtrl.text);
+                      Navigator.pop(ctx);
+                    },
+              child: const Text('Tambah'),
             ),
           ],
         );

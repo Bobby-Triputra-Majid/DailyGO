@@ -101,6 +101,18 @@ class FinanceProvider extends ChangeNotifier {
     }).fold(0.0, (sum, t) => sum + t.amount);
   }
 
+  /// All-time money actually in hand — every transaction ever recorded,
+  /// transfer legs included. Dompet-to-dompet transfers cancel out to
+  /// zero, but the wallet rows booked when a piutang/utang is created
+  /// (lending cash out / borrowing cash in) are also tagged isTransfer
+  /// and *don't* cancel: they really move money. Skipping them (as
+  /// [totalAllTime] does) made Saldo drift away from the sum of every
+  /// dompet, and double-counted a piutang once it got repaid. Same math
+  /// as WalletProvider.balanceFor summed across all wallets.
+  double get allTimeBalance {
+    return allTransactions.fold(0.0, (sum, t) => sum + (t.type == TxType.income ? t.amount : -t.amount));
+  }
+
   Map<CategoryModel, double> categoryBreakdown(PeriodRange range, TxType type, {String? excludeGroupLabel}) {
     final totals = <String, double>{};
     for (final t in transactionsInRange(range, type: type, excludeGroupLabel: excludeGroupLabel)) {

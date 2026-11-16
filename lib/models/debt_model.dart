@@ -4,6 +4,24 @@ import 'package:hive/hive.dart';
 /// iOweThem = utang (saya berutang ke orang).
 enum DebtDirection { theyOweMe, iOweThem }
 
+/// One "Tambah Tagihan" entry — e.g. another purchase put on Spaylater
+/// that grows an existing utang instead of becoming a new record.
+class DebtAddition {
+  final double amount;
+  final DateTime date;
+  final String? note;
+
+  const DebtAddition({required this.amount, required this.date, this.note});
+
+  Map<String, dynamic> toMap() => {'amount': amount, 'date': date.millisecondsSinceEpoch, 'note': note};
+
+  factory DebtAddition.fromMap(Map m) => DebtAddition(
+        amount: (m['amount'] as num).toDouble(),
+        date: DateTime.fromMillisecondsSinceEpoch(m['date'] as int),
+        note: m['note'] as String?,
+      );
+}
+
 class DebtModel extends HiveObject {
   String id;
   String personName;
@@ -38,6 +56,10 @@ class DebtModel extends HiveObject {
   /// wallet tracking.
   String? originTransactionId;
 
+  /// Every "Tambah Tagihan" made on this record, oldest first. Already
+  /// included in [amount]; kept only so the user can see what was added.
+  List<DebtAddition> additions;
+
   /// How much is still owed. Clamped so a rounding slip can't leave a
   /// "paid off" debt showing a tiny leftover balance.
   double get remaining => (amount - paidAmount).clamp(0.0, amount);
@@ -55,7 +77,9 @@ class DebtModel extends HiveObject {
     List<String>? settlementTransactionIds,
     this.walletId,
     this.originTransactionId,
-  }) : settlementTransactionIds = settlementTransactionIds ?? [];
+    List<DebtAddition>? additions,
+  })  : settlementTransactionIds = settlementTransactionIds ?? [],
+        additions = additions ?? [];
 }
 
 class DebtModelAdapter extends TypeAdapter<DebtModel> {
@@ -81,13 +105,14 @@ class DebtModelAdapter extends TypeAdapter<DebtModel> {
       settlementTransactionIds: (fields[9] as List?)?.map((e) => e as String).toList() ?? [],
       walletId: fields[10] as String?,
       originTransactionId: fields[11] as String?,
+      additions: (fields[12] as List?)?.map((e) => DebtAddition.fromMap(e as Map)).toList() ?? [],
     );
   }
 
   @override
   void write(BinaryWriter writer, DebtModel obj) {
     writer
-      ..writeByte(12)
+      ..writeByte(13)
       ..writeByte(0)
       ..write(obj.id)
       ..writeByte(1)
@@ -111,6 +136,8 @@ class DebtModelAdapter extends TypeAdapter<DebtModel> {
       ..writeByte(10)
       ..write(obj.walletId)
       ..writeByte(11)
-      ..write(obj.originTransactionId);
+      ..write(obj.originTransactionId)
+      ..writeByte(12)
+      ..write(obj.additions.map((a) => a.toMap()).toList());
   }
 }
