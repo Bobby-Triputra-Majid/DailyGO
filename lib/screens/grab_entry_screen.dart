@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../models/category_model.dart';
 import '../models/transaction_model.dart';
 import '../models/wallet_model.dart';
 import '../providers/finance_provider.dart';
+import '../providers/wallet_provider.dart';
 import '../utils/currency_formatter.dart';
 import '../utils/date_period.dart';
 import '../utils/grouping.dart';
@@ -96,6 +98,11 @@ class _GrabEntryScreenState extends State<GrabEntryScreen> {
 
   bool get _isEdit => widget.existing != null;
 
+  /// "Per Slot" mode — a whole time block of trips entered as one lump
+  /// total (see [_GrabSlotForm]) instead of trip by trip. Fixed by the
+  /// entry itself when editing.
+  bool _slotMode = false;
+
   /// The trip's existing tip transaction, if it had one — null for a
   /// brand-new trip, or an edited trip that never had a tip.
   TransactionModel? get _existingTip {
@@ -139,6 +146,10 @@ class _GrabEntryScreenState extends State<GrabEntryScreen> {
   void initState() {
     super.initState();
     final existing = widget.existing;
+    if (existing != null && existing.isGrabSlot) {
+      _slotMode = true;
+      return;
+    }
     if (existing != null) {
       final fare = existing.primary;
       final billedFare = fare.billedAmount ?? fare.amount;
@@ -259,6 +270,12 @@ class _GrabEntryScreenState extends State<GrabEntryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (_slotMode) {
+      return Scaffold(
+        appBar: AppBar(title: Text(_isEdit ? 'Edit Slot Grab' : 'Slot Grab')),
+        body: _GrabSlotForm(existing: widget.existing, header: _isEdit ? null : _modeSwitcher()),
+      );
+    }
     final provider = context.read<FinanceProvider>();
     final shortage = _showTunaiFields && _received > 0 && _received < _fare;
     final colorScheme = Theme.of(context).colorScheme;
@@ -280,6 +297,7 @@ class _GrabEntryScreenState extends State<GrabEntryScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          if (!_isEdit) ...[_modeSwitcher(), const SizedBox(height: 16)],
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(color: colorScheme.primaryContainer, borderRadius: BorderRadius.circular(12)),
@@ -568,62 +586,15 @@ class _GrabEntryScreenState extends State<GrabEntryScreen> {
     );
   }
 
-  /// A slim tappable "coin" tile — each tap adds one coin to the count
-  /// (see [_logamCount]/[_gopekCount]). A small "x" appears once [count] >
-  /// 0 to reset it back to zero in one tap instead of tapping the tile
-  /// itself down one at a time.
-  Widget _coinTapTile({
-    required IconData icon,
-    required String label,
-    required String valueLabel,
-    required int count,
-    required Color color,
-    required VoidCallback onTap,
-    required VoidCallback? onReset,
-  }) {
-    final active = count > 0;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
-        decoration: BoxDecoration(
-          color: active ? color.withOpacity(0.12) : null,
-          border: Border.all(color: active ? color : Colors.grey.shade400),
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Row(
-          children: [
-            Icon(icon, size: 18, color: active ? color : Colors.grey),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(label, style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: active ? color : null)),
-                  Text(valueLabel, style: const TextStyle(fontSize: 10.5, color: Colors.grey)),
-                ],
-              ),
-            ),
-            Text(
-              '$count',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: active ? color : Colors.grey),
-            ),
-            if (onReset != null) ...[
-              const SizedBox(width: 2),
-              InkWell(
-                onTap: onReset,
-                customBorder: const CircleBorder(),
-                child: const Padding(
-                  padding: EdgeInsets.all(2),
-                  child: Icon(Icons.close, size: 14, color: Colors.grey),
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
+  /// Per Trip / Per Slot switch shown at the top of a new entry.
+  Widget _modeSwitcher() {
+    return SegmentedButton<bool>(
+      segments: const [
+        ButtonSegment(value: false, label: Text('Per Trip'), icon: Icon(Icons.local_taxi_outlined, size: 16)),
+        ButtonSegment(value: true, label: Text('Per Slot'), icon: Icon(Icons.view_agenda_outlined, size: 16)),
+      ],
+      selected: {_slotMode},
+      onSelectionChanged: (s) => setState(() => _slotMode = s.first),
     );
   }
 
@@ -726,6 +697,475 @@ class _GrabEntryScreenState extends State<GrabEntryScreen> {
         groupLabel: 'Trip Grab',
         walletId: kWalletCash,
       ));
+    }
+    if (context.mounted) Navigator.pop(context);
+  }
+}
+
+/// A slim tappable "coin" tile — each tap adds one coin to the count
+/// (see [_logamCount]/[_gopekCount]). A small "x" appears once [count] >
+/// 0 to reset it back to zero in one tap instead of tapping the tile
+/// itself down one at a time.
+Widget _coinTapTile({
+  required IconData icon,
+  required String label,
+  required String valueLabel,
+  required int count,
+  required Color color,
+  required VoidCallback onTap,
+  required VoidCallback? onReset,
+}) {
+  final active = count > 0;
+  return InkWell(
+    onTap: onTap,
+    borderRadius: BorderRadius.circular(12),
+    child: Container(
+      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
+      decoration: BoxDecoration(
+        color: active ? color.withOpacity(0.12) : null,
+        border: Border.all(color: active ? color : Colors.grey.shade400),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, size: 18, color: active ? color : Colors.grey),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(label, style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13, color: active ? color : null)),
+                Text(valueLabel, style: const TextStyle(fontSize: 10.5, color: Colors.grey)),
+              ],
+            ),
+          ),
+          Text(
+            '$count',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: active ? color : Colors.grey),
+          ),
+          if (onReset != null) ...[
+            const SizedBox(width: 2),
+            InkWell(
+              onTap: onReset,
+              customBorder: const CircleBorder(),
+              child: const Padding(
+                padding: EdgeInsets.all(2),
+                child: Icon(Icons.close, size: 14, color: Colors.grey),
+              ),
+            ),
+          ],
+        ],
+      ),
+    ),
+  );
+}
+
+/// "Per Slot" entry: every trip in one of Grab's time slots entered as a
+/// single lump — trip count plus the slot's net total (after Grab's cut)
+/// — instead of trip by trip, because Grab's own per-trip Tunai/Non-Tunai
+/// label is unreliable. The cash/Saldo Grab split is worked out from the
+/// Saldo Grab balance the driver reads off the Grab app right now (Saldo
+/// Kredit + Saldo Tunai, either of which can be negative):
+///
+///   Masuk Saldo Grab = saldo now (Kredit + Tunai) − Saldo Grab recorded here
+///   Masuk Tunai      = total − Masuk Saldo Grab
+///
+/// For that to hold, every other Saldo Grab movement (withdrawal, top-up,
+/// bonus, ...) must already be recorded — a negative Tunai result is the
+/// tell-tale sign one is missing, so saving is blocked then. See
+/// [FinanceProvider.saveGrabSlot] for how it's booked.
+class _GrabSlotForm extends StatefulWidget {
+  final DisplayEntry? existing;
+  final Widget? header;
+
+  const _GrabSlotForm({this.existing, this.header});
+
+  @override
+  State<_GrabSlotForm> createState() => _GrabSlotFormState();
+}
+
+class _GrabSlotFormState extends State<_GrabSlotForm> {
+  final _tripCtrl = TextEditingController();
+  final _totalCtrl = TextEditingController();
+  final _kreditCtrl = TextEditingController();
+  final _saldoTunaiCtrl = TextEditingController();
+  final _tipCtrl = TextEditingController();
+  final _noteCtrl = TextEditingController();
+  bool _kreditNegative = false;
+  bool _saldoTunaiNegative = false;
+  DateTime _date = nowWib();
+  int _logamCount = 0;
+  int _gopekCount = 0;
+
+  bool get _isEdit => widget.existing != null;
+
+  /// How much this slot itself already moved Saldo Grab (0 for a new one).
+  double get _ownSaldoEffect =>
+      _isEdit ? FinanceProvider.saldoGrabEffectOf(widget.existing!.transactions) : 0;
+
+  @override
+  void initState() {
+    super.initState();
+    final existing = widget.existing;
+    if (existing != null) {
+      final main = existing.primary;
+      _tripCtrl.text = '${existing.tripCount}';
+      _totalCtrl.text = formatPlainThousands(main.billedAmount ?? 0);
+      _date = main.date;
+      _noteCtrl.text = main.note ?? '';
+      final tip = existing.transactions.where((t) => t.categoryId == 'tip').fold(0.0, (s, t) => s + t.amount);
+      if (tip > 0) _tipCtrl.text = formatPlainThousands(tip);
+    }
+  }
+
+  @override
+  void dispose() {
+    _tripCtrl.dispose();
+    _totalCtrl.dispose();
+    _kreditCtrl.dispose();
+    _saldoTunaiCtrl.dispose();
+    _tipCtrl.dispose();
+    _noteCtrl.dispose();
+    super.dispose();
+  }
+
+  int get _trips => int.tryParse(_tripCtrl.text) ?? 0;
+  double get _total => parseFormattedAmount(_totalCtrl.text);
+  double get _tip => parseFormattedAmount(_tipCtrl.text);
+
+  bool get _kreditFilled => _kreditCtrl.text.trim().isNotEmpty;
+  bool get _saldoTunaiFilled => _saldoTunaiCtrl.text.trim().isNotEmpty;
+
+  /// Both saldo fields filled — only then is the entered total trusted. A
+  /// forgotten Saldo Tunai must not silently count as 0 (it would shift
+  /// the whole difference into the cash/Saldo Grab split); type 0 if it
+  /// really is empty.
+  bool get _hasSaldoInput => _kreditFilled && _saldoTunaiFilled;
+
+  /// Exactly one of the two saldo fields filled.
+  bool get _saldoIncomplete => _kreditFilled != _saldoTunaiFilled;
+
+  double get _enteredSaldo =>
+      parseFormattedAmount(_kreditCtrl.text) * (_kreditNegative ? -1 : 1) +
+      parseFormattedAmount(_saldoTunaiCtrl.text) * (_saldoTunaiNegative ? -1 : 1);
+
+  /// Saldo Grab as recorded here, minus this slot's own effect — what the
+  /// balance was "before" this slot as far as the app knows.
+  double _baseline(WalletProvider wallets) => wallets.balanceFor(kWalletSaldoGrab) - _ownSaldoEffect;
+
+  /// How much this slot moved Saldo Grab — from the saldo just entered,
+  /// or (editing, saldo left blank) the split it already had.
+  double? _delta(WalletProvider wallets) {
+    if (_hasSaldoInput) return _enteredSaldo - _baseline(wallets);
+    if (_saldoIncomplete) return null;
+    if (_isEdit) return _ownSaldoEffect;
+    return null;
+  }
+
+  double get _logamTotal => _logamCount * kLogamValue;
+  double get _gopekTotal => _gopekCount * kGopekValue;
+  double get _coinTotal => _logamTotal + _gopekTotal;
+
+  @override
+  Widget build(BuildContext context) {
+    final wallets = context.watch<WalletProvider>();
+    final colorScheme = Theme.of(context).colorScheme;
+    final delta = _delta(wallets);
+    final cash = delta == null ? null : _total - delta;
+    final cashNegative = cash != null && cash < 0;
+    final cashInHand = (cash ?? 0) + _tip;
+    final coinExceedsCash = _coinTotal > 0 && _coinTotal > cashInHand;
+    final canSave = _trips > 0 && _total > 0 && delta != null && !cashNegative && !coinExceedsCash;
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        if (widget.header != null) ...[widget.header!, const SizedBox(height: 16)],
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(color: colorScheme.primaryContainer, borderRadius: BorderRadius.circular(12)),
+          child: Row(
+            children: [
+              Icon(Icons.info_outline, color: colorScheme.onPrimaryContainer, size: 20),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Isi jumlah trip & total pendapatan bersih satu slot, lalu Saldo Kredit + Saldo Tunai yang tampil di aplikasi Grab sekarang. '
+                  'Pembagian Tunai/Saldo Grab dihitung otomatis. Pastikan tarik saldo/top up/bonus sudah dicatat dulu.',
+                  style: TextStyle(color: colorScheme.onPrimaryContainer, fontSize: 12.5),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 20),
+        TextField(
+          controller: _tripCtrl,
+          keyboardType: TextInputType.number,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          onChanged: (_) => setState(() {}),
+          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+          decoration: const InputDecoration(labelText: 'Jumlah Trip', hintText: '0', suffixText: 'trip'),
+        ),
+        const SizedBox(height: 20),
+        AmountField(controller: _totalCtrl, label: 'Total Pendapatan Bersih Slot', onChanged: (_) => setState(() {})),
+        const SizedBox(height: 24),
+        const Text('Saldo Grab Saat Ini (di aplikasi Grab)', style: TextStyle(fontWeight: FontWeight.w600)),
+        const SizedBox(height: 4),
+        Text(
+          _isEdit
+              ? 'Kosongkan kalau hanya mengubah jumlah trip/total — pembagian Saldo Grab sebelumnya '
+                  '(${_signedRupiah(_ownSaldoEffect)}) dipertahankan.'
+              : 'Saldo Grab tercatat di aplikasi ini: ${_signedRupiah(_baseline(wallets))}',
+          style: const TextStyle(fontSize: 11.5, color: Colors.grey),
+        ),
+        const SizedBox(height: 12),
+        _signedAmountField(
+          controller: _kreditCtrl,
+          label: 'Saldo Kredit',
+          negative: _kreditNegative,
+          onNegativeChanged: (v) => setState(() => _kreditNegative = v),
+        ),
+        const SizedBox(height: 16),
+        _signedAmountField(
+          controller: _saldoTunaiCtrl,
+          label: 'Saldo Tunai',
+          negative: _saldoTunaiNegative,
+          onNegativeChanged: (v) => setState(() => _saldoTunaiNegative = v),
+        ),
+        if (_hasSaldoInput)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: Text('Total Saldo Grab: ${_signedRupiah(_enteredSaldo)}', style: const TextStyle(fontWeight: FontWeight.w600)),
+            ),
+          ),
+        const SizedBox(height: 20),
+        AmountField(controller: _tipCtrl, label: 'Tip Tunai (opsional)', onChanged: (_) => setState(() {})),
+        const Padding(
+          padding: EdgeInsets.only(top: 6),
+          child: Text(
+            'Tip yang diberikan tunai (tidak termasuk di total Grab). Masuk dompet Cash.',
+            style: TextStyle(fontSize: 11.5, color: Colors.grey),
+          ),
+        ),
+        if (!_isEdit) ...[
+          const SizedBox(height: 20),
+          const Text('Pisahkan Uang Logam/Gopek', style: TextStyle(fontWeight: FontWeight.w600)),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: _coinTapTile(
+                  icon: Icons.monetization_on_outlined,
+                  label: 'Logam',
+                  valueLabel: 'Rp${formatPlainThousands(kLogamValue)}',
+                  count: _logamCount,
+                  color: colorScheme.primary,
+                  onTap: () => setState(() => _logamCount++),
+                  onReset: _logamCount > 0 ? () => setState(() => _logamCount = 0) : null,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _coinTapTile(
+                  icon: Icons.paid_outlined,
+                  label: 'Gopek',
+                  valueLabel: 'Rp${formatPlainThousands(kGopekValue)}',
+                  count: _gopekCount,
+                  color: colorScheme.primary,
+                  onTap: () => setState(() => _gopekCount++),
+                  onReset: _gopekCount > 0 ? () => setState(() => _gopekCount = 0) : null,
+                ),
+              ),
+            ],
+          ),
+          if (coinExceedsCash)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                'Total koin ${formatRupiah(_coinTotal)} melebihi uang tunai slot ini (${formatRupiah(cashInHand)}).',
+                style: TextStyle(color: colorScheme.error, fontSize: 12),
+              ),
+            ),
+        ],
+        const SizedBox(height: 20),
+        InkWell(
+          onTap: _pickDate,
+          child: Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(border: Border.all(color: colorScheme.outlineVariant), borderRadius: BorderRadius.circular(14)),
+            child: Row(
+              children: [
+                Icon(Icons.calendar_today, size: 16, color: colorScheme.onSurfaceVariant),
+                const SizedBox(width: 10),
+                Text(formatShortDate(_date)),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 20),
+        if (cashNegative) ...[
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: colorScheme.errorContainer, borderRadius: BorderRadius.circular(10)),
+            child: Text(
+              'Saldo Grab naik ${formatRupiah(delta ?? 0)}, lebih besar dari total slot ${formatRupiah(_total)}. '
+              'Kemungkinan ada bonus/insentif/top up yang belum dicatat, atau saldo/total salah ketik.',
+              style: TextStyle(color: colorScheme.onErrorContainer, fontWeight: FontWeight.w600),
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
+        if (delta == null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Text(
+              _saldoIncomplete
+                  ? 'Isi Saldo Kredit dan Saldo Tunai dua-duanya (ketik 0 kalau memang kosong).'
+                  : 'Isi Saldo Kredit dan Saldo Tunai untuk menghitung pembagian Tunai/Saldo Grab.',
+              style: TextStyle(fontSize: 12, color: _saldoIncomplete ? colorScheme.error : colorScheme.onSurfaceVariant),
+            ),
+          ),
+        if (_total > 0 && delta != null && cash != null)
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(color: colorScheme.tertiaryContainer, borderRadius: BorderRadius.circular(14)),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _row('Pratinjau', null, colorScheme.onTertiaryContainer, bold: true),
+                const SizedBox(height: 10),
+                if (delta >= 0)
+                  _row('Masuk Saldo Grab', delta, colorScheme.onTertiaryContainer)
+                else
+                  _row('Potongan dari Saldo Grab', delta, colorScheme.onTertiaryContainer),
+                const SizedBox(height: 8),
+                _row('Masuk Tunai', cash, colorScheme.onTertiaryContainer),
+                if (_tip > 0) ...[
+                  const SizedBox(height: 8),
+                  _row('Tip Tunai', _tip, colorScheme.onTertiaryContainer),
+                ],
+                Divider(height: 20, color: colorScheme.onTertiaryContainer.withOpacity(0.25)),
+                _row('Pendapatan Bersih', _total + _tip, colorScheme.onTertiaryContainer, bold: true),
+                if (_coinTotal > 0 && !coinExceedsCash) ...[
+                  const SizedBox(height: 8),
+                  _row('Dipisah ke Logam/Gopek', _coinTotal, colorScheme.onTertiaryContainer),
+                ],
+                if (_trips > 0) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'Rata-rata ${formatRupiah(_total / _trips)} / trip',
+                    style: TextStyle(fontSize: 12, color: colorScheme.onTertiaryContainer),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        const SizedBox(height: 24),
+        TextField(
+          controller: _noteCtrl,
+          decoration: const InputDecoration(
+            labelText: 'Catatan (mis. Slot 07.00–10.00)',
+            isDense: true,
+            contentPadding: EdgeInsets.only(bottom: 8),
+          ),
+        ),
+        const SizedBox(height: 24),
+        FilledButton(
+          onPressed: canSave ? () => _save(context, delta) : null,
+          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+          child: const Text('Simpan'),
+        ),
+      ],
+    );
+  }
+
+  /// An [AmountField] with a "Minus" toggle — Grab's Saldo Tunai (and
+  /// occasionally Saldo Kredit) can go below zero, which the digits-only
+  /// field can't express on its own.
+  Widget _signedAmountField({
+    required TextEditingController controller,
+    required String label,
+    required bool negative,
+    required ValueChanged<bool> onNegativeChanged,
+  }) {
+    return Row(
+      children: [
+        FilterChip(
+          label: const Text('Minus'),
+          selected: negative,
+          onSelected: onNegativeChanged,
+          visualDensity: VisualDensity.compact,
+        ),
+        const SizedBox(width: 10),
+        Expanded(child: AmountField(controller: controller, label: label, onChanged: (_) => setState(() {}))),
+      ],
+    );
+  }
+
+  String _signedRupiah(double v) => v < 0 ? '-${formatRupiah(-v)}' : formatRupiah(v);
+
+  Widget _row(String label, double? value, Color color, {bool bold = false}) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(label, style: TextStyle(color: color, fontWeight: bold ? FontWeight.bold : FontWeight.normal)),
+        if (value != null)
+          Text(_signedRupiah(value), style: TextStyle(color: color, fontWeight: bold ? FontWeight.bold : FontWeight.w600)),
+      ],
+    );
+  }
+
+  Future<void> _pickDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _date,
+      firstDate: DateTime(2020),
+      lastDate: nowWib().add(const Duration(days: 1)),
+    );
+    if (picked != null) {
+      setState(() => _date = DateTime(picked.year, picked.month, picked.day, _date.hour, _date.minute));
+    }
+  }
+
+  Future<void> _save(BuildContext context, double delta) async {
+    final provider = context.read<FinanceProvider>();
+    final note = _noteCtrl.text.trim().isEmpty ? null : _noteCtrl.text.trim();
+    final groupId = await provider.saveGrabSlot(
+      groupId: widget.existing?.groupId,
+      tripCount: _trips,
+      totalNet: _total,
+      saldoGrabDelta: delta,
+      cashTip: _tip,
+      date: _date,
+      note: note,
+    );
+    if (!_isEdit) {
+      if (_logamTotal > 0) {
+        await provider.transferBetweenWallets(
+          fromWalletId: kWalletCash,
+          toWalletId: kWalletLogam,
+          amount: _logamTotal,
+          date: _date,
+          note: 'Pisahkan uang logam dari slot Grab',
+          groupId: groupId,
+          groupLabel: 'Trip Grab',
+        );
+      }
+      if (_gopekTotal > 0) {
+        await provider.transferBetweenWallets(
+          fromWalletId: kWalletCash,
+          toWalletId: kWalletGopek,
+          amount: _gopekTotal,
+          date: _date,
+          note: 'Pisahkan uang gopek dari slot Grab',
+          groupId: groupId,
+          groupLabel: 'Trip Grab',
+        );
+      }
     }
     if (context.mounted) Navigator.pop(context);
   }

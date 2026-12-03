@@ -459,6 +459,122 @@ class FinanceProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// How much a Grab entry's own rows moved Saldo Grab (income in, expense
+  /// out; transfer legs excluded). Used when editing a slot, to back its
+  /// own effect out of the dompet's current balance.
+  static double saldoGrabEffectOf(Iterable<TransactionModel> txs) {
+    var sum = 0.0;
+    for (final t in txs) {
+      if (t.isTransfer || t.walletId != kWalletSaldoGrab) continue;
+      sum += t.type == TxType.income ? t.amount : -t.amount;
+    }
+    return sum;
+  }
+
+  /// Records (or, with [groupId], re-records) a Grab *slot*: every trip of
+  /// one time block entered as a lump [totalNet] (Grab's net figure, after
+  /// its cut) instead of trip by trip — Grab's own per-trip payment labels
+  /// are unreliable, so the cash/non-cash split is derived from how much
+  /// Saldo Grab actually moved ([saldoGrabDelta]) instead:
+  /// - non-cash trips credit their net fare to Saldo Grab;
+  /// - cash trips are collected in hand, and Grab takes its cut of those
+  ///   from Saldo Grab.
+  /// So whatever of [totalNet] didn't land in Saldo Grab is cash in hand:
+  /// `cash = totalNet - saldoGrabDelta`. Caller must ensure that's >= 0.
+  ///
+  /// Booked as: an "Ongkos Grab" income to Cash for the cash part, and
+  /// either an "Ongkos Grab" income to Saldo Grab (delta > 0) or a "Biaya
+  /// Admin Grab" expense from Saldo Grab (delta < 0, i.e. Grab's cut on
+  /// cash trips outweighed the non-cash credit). Either way the rows net
+  /// to [totalNet]. [cashTip] (handed over in cash, never in Grab's
+  /// total) goes to Cash on top. The main fare row carries [tripCount].
+  ///
+  /// On update, only this slot's own fare/tip/admin rows are replaced —
+  /// anything else sharing its groupId (e.g. a "Pisahkan Koin" transfer)
+  /// is kept.
+  Future<String> saveGrabSlot({
+    String? groupId,
+    required int tripCount,
+    required double totalNet,
+    required double saldoGrabDelta,
+    double cashTip = 0,
+    required DateTime date,
+    String? note,
+  }) async {
+    final gid = groupId ?? generateId();
+    if (groupId != null) {
+      final old = HiveBoxes.transactions.values
+          .where((t) =>
+              t.groupId == groupId &&
+              !t.isTransfer &&
+              (t.categoryId == 'grab' || t.categoryId == 'tip' || t.categoryId == 'biaya_admin'))
+          .map((t) => t.id)
+          .toList();
+      for (final id in old) {
+        await HiveBoxes.transactions.delete(id);
+      }
+    }
+
+    final cashPortion = totalNet - saldoGrabDelta;
+    var metaPlaced = false;
+    TransactionModel fareRow(double amount, String walletId, String autoNote) {
+      final isMain = !metaPlaced;
+      metaPlaced = true;
+      return TransactionModel(
+        id: generateId(),
+        type: TxType.income,
+        amount: amount,
+        categoryId: 'grab',
+        date: date,
+        note: isMain ? note : autoNote,
+        groupId: gid,
+        groupLabel: 'Trip Grab',
+        walletId: walletId,
+        // Only the main row carries the slot's figures — billedAmount is
+        // what marks it as the entry's primary row (see DisplayEntry).
+        billedAmount: isMain ? totalNet : null,
+        receivedAmount: isMain ? totalNet : null,
+        tripCount: isMain ? tripCount : null,
+      );
+    }
+
+    final rows = <TransactionModel>[];
+    if (cashPortion > 0) rows.add(fareRow(cashPortion, kWalletCash, 'Bagian tunai slot'));
+    if (saldoGrabDelta > 0) rows.add(fareRow(saldoGrabDelta, kWalletSaldoGrab, 'Bagian Saldo Grab slot'));
+    if (saldoGrabDelta < 0) {
+      rows.add(TransactionModel(
+        id: generateId(),
+        type: TxType.expense,
+        amount: -saldoGrabDelta,
+        categoryId: 'biaya_admin',
+        date: date,
+        note: 'Potongan Grab dari Saldo Grab (slot)',
+        groupId: gid,
+        groupLabel: 'Trip Grab',
+        walletId: kWalletSaldoGrab,
+      ));
+    }
+    if (cashTip > 0) {
+      rows.add(TransactionModel(
+        id: generateId(),
+        type: TxType.income,
+        amount: cashTip,
+        categoryId: 'tip',
+        date: date,
+        note: 'Tip tunai dari slot Grab',
+        groupId: gid,
+        groupLabel: 'Trip Grab',
+        walletId: kWalletCash,
+      ));
+    }
+    for (final r in rows) {
+      await HiveBoxes.transactions.put(r.id, r);
+    }
+    _sortedTransactionsCache = null;
+    notifyListeners();
+    return gid;
+  }
+
   /// Moves money between two dompets — e.g. "Tarik Saldo Grab" to a bank
   /// account. Both legs move the same [amount] (so the transfer itself
   /// never creates or destroys money) and are tagged [isTransfer] so they

@@ -59,6 +59,13 @@ class TransactionModel extends HiveObject {
   /// received. Null/false for an ordinary in-app trip.
   bool? isOffline;
 
+  /// Only set on the main fare row of a Grab *slot* entry — one entry
+  /// standing in for every trip of a slot (e.g. all trips in one time
+  /// block), recorded as a lump total instead of trip by trip. Says how
+  /// many trips it covers, so trip counts still add up. Null on an
+  /// ordinary single trip (which counts as 1) and every other transaction.
+  int? tripCount;
+
   TransactionModel({
     required this.id,
     required this.type,
@@ -75,6 +82,7 @@ class TransactionModel extends HiveObject {
     this.walletId,
     this.isTransfer = false,
     this.isOffline,
+    this.tripCount,
   });
 }
 
@@ -104,13 +112,14 @@ class TransactionModelAdapter extends TypeAdapter<TransactionModel> {
       walletId: fields[12] as String?,
       isTransfer: fields[13] as bool? ?? false,
       isOffline: fields[14] as bool?,
+      tripCount: fields[15] as int?,
     );
   }
 
   @override
   void write(BinaryWriter writer, TransactionModel obj) {
     writer
-      ..writeByte(15)
+      ..writeByte(16)
       ..writeByte(0)
       ..write(obj.id)
       ..writeByte(1)
@@ -140,6 +149,8 @@ class TransactionModelAdapter extends TypeAdapter<TransactionModel> {
       ..writeByte(13)
       ..write(obj.isTransfer)
       ..writeByte(14)
-      ..write(obj.isOffline);
+      ..write(obj.isOffline)
+      ..writeByte(15)
+      ..write(obj.tripCount);
   }
 }

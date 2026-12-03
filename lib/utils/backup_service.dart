@@ -107,6 +107,7 @@ class BackupService {
         'walletId': t.walletId,
         'isTransfer': t.isTransfer,
         'isOffline': t.isOffline,
+        'tripCount': t.tripCount,
       };
 
   static TransactionModel _transactionFromMap(Map<String, dynamic> m) => TransactionModel(
@@ -125,6 +126,7 @@ class BackupService {
         walletId: m['walletId'] as String?,
         isTransfer: m['isTransfer'] as bool? ?? false,
         isOffline: m['isOffline'] as bool?,
+        tripCount: (m['tripCount'] as num?)?.toInt(),
       );
 
   static Map<String, dynamic> _walletToMap(WalletModel w) => {

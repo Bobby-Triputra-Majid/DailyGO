@@ -138,15 +138,23 @@ class AssetProvider extends ChangeNotifier {
     return debt;
   }
 
-  /// Saves edits to a debt record. Editing is bookkeeping, not new money
-  /// changing hands, so it never creates a wallet transaction and never
-  /// changes the amount of the one booked at creation — e.g. an utang
-  /// that grows from Rp700.000 to Rp800.000 (interest, a correction)
-  /// doesn't mean another Rp100.000 landed in the dompet. Only the
-  /// existing origin row's dompet/date/direction/label follow the edit.
+  /// Saves edits to a debt record. By default editing is bookkeeping, not
+  /// new money changing hands, so it never creates a wallet transaction
+  /// and leaves the amount of the one booked at creation alone — e.g. an
+  /// utang that grows from Rp700.000 to Rp800.000 (interest) doesn't
+  /// mean another Rp100.000 landed in the dompet. The origin row's
+  /// dompet/date/direction/label still follow the edit.
+  ///
+  /// [walletAmountDelta] is for the other case — the amount was simply
+  /// mistyped (e.g. 1.000.000 instead of 100.000) — and shifts the origin
+  /// row by that same difference so the dompet follows the correction.
+  /// It's applied as a difference, not by overwriting with the new total,
+  /// so earlier "Tambah Tagihan"/note-only changes (already in the debt's
+  /// amount but never in the dompet) stay out of the dompet.
+  ///
   /// A legacy debt with no origin row stays without one (previously an
   /// edit booked its full amount into Cash as if it were just borrowed).
-  Future<void> updateDebt(DebtModel debt, FinanceProvider financeProvider) async {
+  Future<void> updateDebt(DebtModel debt, FinanceProvider financeProvider, {double walletAmountDelta = 0}) async {
     final origin = debt.originTransactionId == null ? null : HiveBoxes.transactions.get(debt.originTransactionId);
     if (origin == null) {
       debt.originTransactionId = null;
@@ -159,6 +167,9 @@ class AssetProvider extends ChangeNotifier {
         ..date = debt.date
         ..note = isReceivable ? 'Piutang ke ${debt.personName}' : 'Utang dari ${debt.personName}'
         ..walletId = debt.walletId ?? origin.walletId;
+      if (walletAmountDelta != 0) {
+        origin.amount = (origin.amount + walletAmountDelta).clamp(0.0, double.infinity);
+      }
       await financeProvider.updateTransaction(origin);
     }
     await HiveBoxes.debts.put(debt.id, debt);

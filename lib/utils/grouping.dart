@@ -32,6 +32,13 @@ class DisplayEntry {
     return transactions.first;
   }
 
+  /// How many Grab trips this entry stands for — a slot entry covers
+  /// several (see [TransactionModel.tripCount]); anything else counts as 1.
+  int get tripCount => primary.tripCount ?? 1;
+
+  /// Whether this is a Grab slot entry rather than a single trip.
+  bool get isGrabSlot => primary.tripCount != null;
+
   DateTime get date => primary.date;
   String? get groupLabel => primary.groupLabel;
   String? get groupId => primary.groupId;
@@ -67,3 +74,7 @@ List<DisplayEntry> groupTransactions(List<TransactionModel> transactions) {
   }
   return result;
 }
+
+/// Total Grab trips across [entries] — a slot entry counts as all the
+/// trips it covers, every other entry as one.
+int totalTrips(Iterable<DisplayEntry> entries) => entries.fold(0, (s, e) => s + e.tripCount);

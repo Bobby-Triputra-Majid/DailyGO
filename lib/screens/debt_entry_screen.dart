@@ -110,7 +110,9 @@ class _DebtEntryScreenState extends State<DebtEntryScreen> {
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Text(
-                'Mengubah jumlah tidak mengubah saldo dompet — hanya catatan utang/piutangnya.',
+                widget.existing!.originTransactionId != null
+                    ? 'Kalau jumlah diubah, Anda akan ditanya: koreksi salah ketik (saldo dompet ikut disesuaikan) atau hanya ubah catatan.'
+                    : 'Catatan lama tanpa dompet — mengubah jumlah tidak mengubah saldo dompet.',
                 style: TextStyle(fontSize: 12, color: colorScheme.onSurfaceVariant),
               ),
             ),
@@ -173,13 +175,22 @@ class _DebtEntryScreenState extends State<DebtEntryScreen> {
     final financeProvider = context.read<FinanceProvider>();
     if (_isEdit) {
       final debt = widget.existing!;
+      final newAmount = parseFormattedAmount(_amountCtrl.text);
+      final amountDelta = newAmount - debt.amount;
+      // Only a debt with a wallet row can have its dompet corrected.
+      var syncWallet = false;
+      if (amountDelta != 0 && debt.originTransactionId != null) {
+        final choice = await _askAmountChangeKind(debt.amount, newAmount);
+        if (choice == null) return; // dialog dismissed — don't save
+        syncWallet = choice;
+      }
       debt.personName = _nameCtrl.text.trim();
       debt.amount = parseFormattedAmount(_amountCtrl.text);
       debt.direction = _direction;
       debt.date = _date;
       debt.note = _noteCtrl.text.trim().isEmpty ? null : _noteCtrl.text.trim();
       debt.walletId = _walletId;
-      await provider.updateDebt(debt, financeProvider);
+      await provider.updateDebt(debt, financeProvider, walletAmountDelta: syncWallet ? amountDelta : 0);
     } else {
       await provider.addDebt(
         personName: _nameCtrl.text.trim(),
@@ -192,6 +203,43 @@ class _DebtEntryScreenState extends State<DebtEntryScreen> {
       );
     }
     if (mounted) Navigator.pop(context);
+  }
+
+  /// Asks what an amount edit means: true = the original amount was a
+  /// typo, so the dompet should follow the correction; false = only the
+  /// record changes (interest, an extra charge, ...), no money moved.
+  /// Null when dismissed.
+  Future<bool?> _askAmountChangeKind(double oldAmount, double newAmount) {
+    final isReceivable = _direction == DebtDirection.theyOweMe;
+    final diff = (newAmount - oldAmount).abs();
+    // Piutang: lending less than recorded puts money back in the dompet.
+    // Utang: borrowing less than recorded takes money out of it.
+    final walletUp = isReceivable ? newAmount < oldAmount : newAmount > oldAmount;
+    final walletEffect = 'Saldo dompet ${walletUp ? 'bertambah' : 'berkurang'} ${formatRupiah(diff)}';
+    return showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Jumlah diubah'),
+        content: Text('Dari ${formatRupiah(oldAmount)} menjadi ${formatRupiah(newAmount)}. Ini karena apa?'),
+        actions: [
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text('Salah ketik — sesuaikan dompet\n($walletEffect)', textAlign: TextAlign.center),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Hanya ubah catatan\n(saldo dompet tetap)', textAlign: TextAlign.center),
+              ),
+              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 
   void _confirmDelete() {

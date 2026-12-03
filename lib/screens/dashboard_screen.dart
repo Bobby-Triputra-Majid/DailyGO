@@ -80,14 +80,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final grabIncomeTxs =
         allInRange.where((t) => t.groupLabel == tripGrabLabel && (t.categoryId == 'grab' || t.categoryId == 'tip')).toList();
     final grabIncomeTotal = grabIncomeTxs.fold(0.0, (s, t) => s + t.amount);
-    // Counted by distinct groupId, not row count — a trip billed below
-    // the minimum fare books a second 'grab'-category row (the top-up to
-    // Saldo Grab), which would otherwise double-count that one trip.
-    final tripCount = allInRange
-        .where((t) => t.groupLabel == tripGrabLabel && t.categoryId == 'grab')
-        .map((t) => t.groupId)
-        .toSet()
-        .length;
+    // Counted per grouped entry, not row count — a trip billed below the
+    // minimum fare books a second 'grab'-category row (the top-up to
+    // Saldo Grab), which would otherwise double-count that one trip — and
+    // a slot entry counts as every trip it covers.
+    final tripCount = totalTrips(
+        groupTransactions(allInRange.where((t) => t.groupLabel == tripGrabLabel && t.categoryId == 'grab').toList()));
     final grabExpenseTotal = allInRange
         .where((t) => t.categoryId == 'bensin_grab' || (t.categoryId == 'makan' && t.groupLabel == tripGrabLabel))
         .fold(0.0, (s, t) => s + t.amount);

@@ -141,8 +141,8 @@ class _GrabTabScreenState extends State<GrabTabScreen> {
             mainValue: netTotal,
             previousValue: previousNetTotal,
             subtitle: _includeCostsInNet
-                ? '${tripEntries.length} trip · termasuk BBM & Makan'
-                : '${tripEntries.length} trip · belum termasuk BBM & Makan',
+                ? '${totalTrips(tripEntries)} trip · termasuk BBM & Makan'
+                : '${totalTrips(tripEntries)} trip · belum termasuk BBM & Makan',
             toggleOn: _includeCostsInNet,
             onToggle: () => setState(() => _includeCostsInNet = !_includeCostsInNet),
             toggleTooltip: _includeCostsInNet
@@ -263,6 +263,19 @@ class _GrabTabScreenState extends State<GrabTabScreen> {
   /// Trips recorded before this field existed have no [isCash] data, so
   /// they just show no pill.
   Widget? _paymentBadge(DisplayEntry e) {
+    if (e.isGrabSlot) {
+      return Padding(
+        padding: const EdgeInsets.only(left: 6),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+          decoration: BoxDecoration(color: Colors.deepPurple, borderRadius: BorderRadius.circular(8)),
+          child: Text(
+            'Slot · ${e.tripCount} trip',
+            style: const TextStyle(fontSize: 10, color: Colors.white, fontWeight: FontWeight.w600),
+          ),
+        ),
+      );
+    }
     final isCash = e.primary.isCash;
     if (isCash == null) return null;
     final isOffline = e.primary.isOffline ?? false;
