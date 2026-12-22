@@ -90,7 +90,7 @@ class _CategoryList extends StatelessWidget {
                   final ok = await provider.deleteCategory(c.id);
                   if (!ok && context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Kategori ini masih dipakai, tidak bisa dihapus')),
+                      const SnackBar(content: Text('Kategori masih dipakai')),
                     );
                   }
                 }

@@ -24,6 +24,11 @@ class FinanceProvider extends ChangeNotifier {
   static const String _hargaTelurKey = 'hargaTelur';
   static const String _aktifKeKampusKey = 'aktifKeKampus';
   static const String _aktifCatatMakanKey = 'aktifCatatMakan';
+  static const String _penghasilanExcludedKey = 'penghasilanExcluded';
+
+  /// Pseudo ids for the two Penghasilan lines that aren't a category.
+  static const String penghasilanGrabId = '_grab';
+  static const String penghasilanInvestasiId = '_investasi';
 
   String generateId() => '${DateTime.now().microsecondsSinceEpoch}_${_counter++}';
 
@@ -111,6 +116,21 @@ class FinanceProvider extends ChangeNotifier {
   /// as WalletProvider.balanceFor summed across all wallets.
   double get allTimeBalance {
     return allTransactions.fold(0.0, (sum, t) => sum + (t.type == TxType.income ? t.amount : -t.amount));
+  }
+
+  static bool isTitipan(TransactionModel t) =>
+      t.isTransfer && (t.categoryId == kCatTitipanMasuk || t.categoryId == kCatTitipanKeluar);
+
+  /// Other people's money still sitting in the user's dompets — every
+  /// titipan received minus every titipan passed on. Not the user's own
+  /// money, even though it's part of Saldo.
+  double get titipanHeld {
+    var sum = 0.0;
+    for (final t in allTransactions) {
+      if (!isTitipan(t)) continue;
+      sum += t.type == TxType.income ? t.amount : -t.amount;
+    }
+    return sum;
   }
 
   Map<CategoryModel, double> categoryBreakdown(PeriodRange range, TxType type, {String? excludeGroupLabel}) {
@@ -683,6 +703,21 @@ class FinanceProvider extends ChangeNotifier {
 
   Future<void> setAktifCatatMakan(bool value) async {
     await HiveBoxes.settings.put(_aktifCatatMakanKey, value);
+    notifyListeners();
+  }
+
+  /// Sources the user switched off in Penghasilan's "Atur Sumber" —
+  /// category ids, or [penghasilanGrabId]/[penghasilanInvestasiId].
+  /// Saldo Awal / Koreksi starts switched off.
+  Set<String> get penghasilanExcluded {
+    final stored = HiveBoxes.settings.get(_penghasilanExcludedKey) as List?;
+    return stored == null ? {kCatSaldoAwal} : stored.cast<String>().toSet();
+  }
+
+  Future<void> setPenghasilanIncluded(String id, bool included) async {
+    final set = penghasilanExcluded;
+    included ? set.remove(id) : set.add(id);
+    await HiveBoxes.settings.put(_penghasilanExcludedKey, set.toList());
     notifyListeners();
   }
 

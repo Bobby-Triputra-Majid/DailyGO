@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../models/category_model.dart';
+import '../providers/asset_provider.dart';
 import '../providers/finance_provider.dart';
 import '../utils/currency_formatter.dart';
 import '../utils/date_period.dart';
@@ -68,7 +69,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
               controller: _searchCtrl,
               onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
               decoration: InputDecoration(
-                hintText: 'Cari dari catatan...',
+                hintText: 'Cari',
                 prefixIcon: const Icon(Icons.search),
                 suffixIcon: _query.isEmpty
                     ? null
@@ -234,7 +235,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
               if (entry.isGroup) {
                 provider.deleteGroup(entry.groupId!);
               } else {
-                provider.deleteTransaction(entry.primary.id);
+                context.read<AssetProvider>().deleteTransaction(entry.primary.id, provider);
               }
               Navigator.pop(ctx, true);
             },

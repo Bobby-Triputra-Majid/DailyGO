@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'providers/theme_provider.dart';
 import 'screens/splash_screen.dart';
+import 'widgets/lock_gate.dart';
 
 // Sampled from the DailyGO logo's circle so the app's whole Material 3
 // palette (buttons, cards, the gradient stat cards, ...) is derived from
@@ -19,6 +21,10 @@ ThemeData _buildTheme(Brightness brightness) {
     scaffoldBackgroundColor: isDark ? const Color(0xFF101418) : const Color(0xFFF5F7FA),
     appBarTheme: AppBarTheme(
       backgroundColor: Colors.transparent,
+      // Can't be guessed from a transparent bar: without this the clock and
+      // battery icons stay white on the light background.
+      systemOverlayStyle: (isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
+          .copyWith(statusBarColor: Colors.transparent),
       foregroundColor: colorScheme.onSurface,
       elevation: 0,
       centerTitle: false,
@@ -58,6 +64,7 @@ class KeuanganApp extends StatelessWidget {
       themeMode: themeProvider.themeMode,
       theme: _buildTheme(Brightness.light),
       darkTheme: _buildTheme(Brightness.dark),
+      builder: (_, child) => LockGate(child: child!),
       home: const SplashScreen(),
     );
   }

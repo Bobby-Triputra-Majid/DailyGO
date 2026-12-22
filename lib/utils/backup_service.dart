@@ -2,6 +2,8 @@ import 'dart:convert';
 import '../data/hive_boxes.dart';
 import '../models/category_model.dart';
 import '../models/debt_model.dart';
+import '../models/investment_model.dart';
+import '../models/titipan_model.dart';
 import '../models/transaction_model.dart';
 import '../models/wallet_model.dart';
 import 'date_period.dart';
@@ -21,6 +23,8 @@ class BackupService {
       'transactions': HiveBoxes.transactions.values.map(_transactionToMap).toList(),
       'debts': HiveBoxes.debts.values.map(_debtToMap).toList(),
       'wallets': HiveBoxes.wallets.values.map(_walletToMap).toList(),
+      'investments': HiveBoxes.investments.values.map(_investmentToMap).toList(),
+      'titipan': HiveBoxes.titipan.values.map(_titipanToMap).toList(),
     };
     return const JsonEncoder.withIndent('  ').convert(data);
   }
@@ -44,6 +48,16 @@ class BackupService {
     final walletsData = data['wallets'] as List?;
     final wallets = walletsData?.map((m) => _walletFromMap(m as Map<String, dynamic>)).toList();
 
+    // A backup made before investments existed has none — and its
+    // transactions have none of the investment wallet rows either, so
+    // keeping today's investments would leave them pointing at rows that
+    // no longer exist. Restoring is a full snapshot: no key = no
+    // investments.
+    final investmentsData = data['investments'] as List?;
+    final investments = investmentsData?.map((m) => _investmentFromMap(m as Map<String, dynamic>)).toList();
+
+    final titipan = (data['titipan'] as List?)?.map((m) => _titipanFromMap(m as Map<String, dynamic>)).toList();
+
     await HiveBoxes.categories.clear();
     await HiveBoxes.transactions.clear();
     await HiveBoxes.debts.clear();
@@ -57,6 +71,19 @@ class BackupService {
     for (final d in debts) {
       await HiveBoxes.debts.put(d.id, d);
     }
+    await HiveBoxes.investments.clear();
+    for (final i in investments ?? const <InvestmentModel>[]) {
+      await HiveBoxes.investments.put(i.id, i);
+    }
+    // Categories added in later app versions (e.g. titipan/investasi)
+    // aren't in an older backup — put them back right away instead of
+    // only on the next app start.
+    // Same reasoning as investments: no key = the snapshot had none.
+    await HiveBoxes.titipan.clear();
+    for (final t in titipan ?? const <TitipanModel>[]) {
+      await HiveBoxes.titipan.put(t.id, t);
+    }
+    await HiveBoxes.seedDefaults();
     if (wallets != null) {
       await HiveBoxes.wallets.clear();
       for (final w in wallets) {
@@ -143,6 +170,82 @@ class BackupService {
         imagePath: m['imagePath'] as String?,
       );
 
+  static Map<String, dynamic> _investmentToMap(InvestmentModel i) => {
+        'id': i.id,
+        'name': i.name,
+        'kind': i.kind.index,
+        'createdAt': i.createdAt.toIso8601String(),
+        'note': i.note,
+        'entries': i.entries
+            .map((e) => {
+                  'id': e.id,
+                  'kind': e.kind.index,
+                  'amount': e.amount,
+                  'date': e.date.toIso8601String(),
+                  'note': e.note,
+                  'walletId': e.walletId,
+                  'transactionId': e.transactionId,
+                })
+            .toList(),
+      };
+
+  static InvestmentModel _investmentFromMap(Map<String, dynamic> m) => InvestmentModel(
+        id: m['id'] as String,
+        name: m['name'] as String,
+        kind: InvestmentKind.values[m['kind'] as int],
+        createdAt: DateTime.parse(m['createdAt'] as String),
+        note: m['note'] as String?,
+        entries: (m['entries'] as List? ?? [])
+            .map((e) => InvestmentEntry(
+                  id: e['id'] as String,
+                  kind: InvestmentEntryKind.values[e['kind'] as int],
+                  amount: (e['amount'] as num).toDouble(),
+                  date: DateTime.parse(e['date'] as String),
+                  note: e['note'] as String?,
+                  walletId: e['walletId'] as String?,
+                  transactionId: e['transactionId'] as String?,
+                ))
+            .toList(),
+      );
+
+  static Map<String, dynamic> _titipanToMap(TitipanModel t) => {
+        'id': t.id,
+        'personName': t.personName,
+        'amount': t.amount,
+        'date': t.date.toIso8601String(),
+        'walletId': t.walletId,
+        'note': t.note,
+        'transactionId': t.transactionId,
+        'forwards': t.forwards
+            .map((f) => {
+                  'id': f.id,
+                  'amount': f.amount,
+                  'date': f.date.toIso8601String(),
+                  'walletId': f.walletId,
+                  'transactionId': f.transactionId,
+                })
+            .toList(),
+      };
+
+  static TitipanModel _titipanFromMap(Map<String, dynamic> m) => TitipanModel(
+        id: m['id'] as String,
+        personName: m['personName'] as String,
+        amount: (m['amount'] as num).toDouble(),
+        date: DateTime.parse(m['date'] as String),
+        walletId: m['walletId'] as String,
+        note: m['note'] as String?,
+        transactionId: m['transactionId'] as String,
+        forwards: (m['forwards'] as List? ?? [])
+            .map((f) => TitipanForward(
+                  id: f['id'] as String,
+                  amount: (f['amount'] as num).toDouble(),
+                  date: DateTime.parse(f['date'] as String),
+                  walletId: f['walletId'] as String,
+                  transactionId: f['transactionId'] as String,
+                ))
+            .toList(),
+      );
+
   static Map<String, dynamic> _debtToMap(DebtModel d) => {
         'id': d.id,
         'personName': d.personName,
@@ -157,7 +260,12 @@ class BackupService {
         'walletId': d.walletId,
         'originTransactionId': d.originTransactionId,
         'additions': d.additions
-            .map((a) => {'amount': a.amount, 'date': a.date.toIso8601String(), 'note': a.note})
+            .map((a) => {
+                  'amount': a.amount,
+                  'date': a.date.toIso8601String(),
+                  'note': a.note,
+                  'transactionId': a.transactionId,
+                })
             .toList(),
       };
 
@@ -180,6 +288,7 @@ class BackupService {
                       amount: (e['amount'] as num).toDouble(),
                       date: DateTime.parse(e['date'] as String),
                       note: e['note'] as String?,
+                      transactionId: e['transactionId'] as String?,
                     ))
                 .toList() ??
             const [],

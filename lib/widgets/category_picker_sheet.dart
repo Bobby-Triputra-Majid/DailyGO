@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../data/hive_boxes.dart';
 import '../models/category_model.dart';
 import '../providers/finance_provider.dart';
 import '../screens/category_edit_screen.dart';
@@ -22,7 +23,7 @@ class CategoryPickerSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<FinanceProvider>();
-    final cats = provider.categoriesOfType(type);
+    final cats = provider.categoriesOfType(type).where((c) => !kSystemCategoryIds.contains(c.id)).toList();
 
     return SafeArea(
       child: Padding(

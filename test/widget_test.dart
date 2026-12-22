@@ -1,24 +1,296 @@
-// Basic smoke test: the app should boot into the dashboard without crashing.
+// Runs the real app on in-memory data: the opening animation, every tab,
+// and the investasi/utang flows as the user would tap through them.
 
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:provider/provider.dart';
-
+import 'package:hive/hive.dart';
 import 'package:manajemen_keuangan/app.dart';
 import 'package:manajemen_keuangan/data/hive_boxes.dart';
+import 'package:manajemen_keuangan/models/debt_model.dart';
+import 'package:manajemen_keuangan/models/investment_model.dart';
+import 'package:manajemen_keuangan/models/wallet_model.dart';
+import 'package:manajemen_keuangan/providers/asset_provider.dart';
 import 'package:manajemen_keuangan/providers/finance_provider.dart';
+import 'package:manajemen_keuangan/providers/investment_provider.dart';
+import 'package:manajemen_keuangan/providers/lock_provider.dart';
+import 'package:manajemen_keuangan/providers/theme_provider.dart';
+import 'package:manajemen_keuangan/providers/titipan_provider.dart';
+import 'package:manajemen_keuangan/providers/wallet_provider.dart';
+import 'package:manajemen_keuangan/widgets/debt_tile.dart';
+import 'package:provider/provider.dart';
+
+import 'memory_hive.dart';
+
+/// The default test font is far wider than the real one, which makes
+/// layouts overflow that are fine on a phone.
+Future<void> _loadRoboto() async {
+  final dir = '${Platform.environment['FLUTTER_ROOT']}/bin/cache/artifacts/material_fonts';
+  final loader = FontLoader('Roboto');
+  for (final name in ['Roboto-Regular.ttf', 'Roboto-Medium.ttf', 'Roboto-Bold.ttf']) {
+    loader.addFont(Future.value(ByteData.sublistView(File('$dir/$name').readAsBytesSync())));
+  }
+  await loader.load();
+}
+
+Future<void> _boot(WidgetTester tester, {LockProvider? lock}) async {
+  // Same logical size as the user's phone (720x1600 at 2x).
+  tester.view.physicalSize = const Size(720, 1600);
+  tester.view.devicePixelRatio = 2;
+  addTearDown(tester.view.reset);
+  if (!Hive.isBoxOpen(HiveBoxes.settingsBoxName)) await openMemoryHive();
+  final theme = ThemeProvider();
+  await theme.init();
+  await tester.pumpWidget(MultiProvider(
+    providers: [
+      ChangeNotifierProvider(create: (_) => FinanceProvider()),
+      ChangeNotifierProvider(create: (_) => AssetProvider()),
+      ChangeNotifierProvider(create: (_) => WalletProvider()),
+      ChangeNotifierProvider(create: (_) => InvestmentProvider()),
+      ChangeNotifierProvider(create: (_) => TitipanProvider()),
+      ChangeNotifierProvider.value(value: lock ?? LockProvider()),
+      ChangeNotifierProvider.value(value: theme),
+    ],
+    child: const KeuanganApp(),
+  ));
+  for (var i = 0; i < 42; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+  await tester.pumpAndSettle();
+}
+
+Future<void> _tapNav(WidgetTester tester, String label) async {
+  await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text(label)));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _tapText(WidgetTester tester, String text) async {
+  // Buttons below the fold of a long form aren't built until scrolled to.
+  if (find.text(text).evaluate().isEmpty) {
+    await tester.drag(find.byType(ListView).last, const Offset(0, -600));
+    await tester.pumpAndSettle();
+  }
+  await tester.ensureVisible(find.text(text).last);
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(text).last);
+  await tester.pumpAndSettle();
+}
+
+Finder _field(String label) => find.widgetWithText(TextField, label);
 
 void main() {
-  testWidgets('App boots to dashboard', (WidgetTester tester) async {
-    await HiveBoxes.init();
+  setUpAll(_loadRoboto);
+  tearDown(Hive.close);
 
-    await tester.pumpWidget(
-      ChangeNotifierProvider(
-        create: (_) => FinanceProvider(),
-        child: const KeuanganApp(),
-      ),
-    );
+  testWidgets('aplikasi terbuka di Transaksi dan semua tab bisa dibuka', (tester) async {
+    await _boot(tester);
+    expect(find.text('Rp ••••••'), findsOneWidget);
+    for (final tab in ['Grab', 'Investasi', 'Utang', 'Laporan', 'Transaksi']) {
+      await _tapNav(tester, tab);
+      expect(tester.takeException(), isNull, reason: tab);
+    }
+    await tester.tap(find.byTooltip('Penghasilan'));
+    await tester.pumpAndSettle();
+    expect(find.text('Total Penghasilan'), findsOneWidget);
+    await _tapText(tester, 'Atur Sumber');
+    expect(find.text('Untung Investasi'), findsOneWidget);
+  });
+
+  testWidgets('investasi: validasi, buat, update nilai, tarik', (tester) async {
+    await _boot(tester);
+    await _tapNav(tester, 'Investasi');
+    await tester.tap(find.byType(FloatingActionButton));
     await tester.pumpAndSettle();
 
-    expect(find.text('KeuanganKu'), findsOneWidget);
+    await _tapText(tester, 'Mulai Investasi');
+    expect(find.text('Nama wajib diisi'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5)); // let the message leave
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(ListView).last, const Offset(0, 600));
+    await tester.pumpAndSettle();
+    await tester.enterText(_field('Nama Investasi'), 'RDPU');
+    await tester.enterText(_field('Modal awal'), '1000000');
+    await _tapText(tester, 'Mulai Investasi');
+    expect(find.text('Saldo tidak cukup'), findsOneWidget);
+    await _tapText(tester, 'Lanjutkan');
+    expect(HiveBoxes.investments.length, 1);
+
+    await _tapText(tester, 'RDPU');
+    await _tapText(tester, 'Update Nilai');
+    await tester.enterText(_field('Nilai Sekarang'), '1100000');
+    await tester.pump();
+    expect(find.textContaining('+10,00%'), findsOneWidget);
+    // Two taps before the page closes must record only one entry.
+    await tester.tap(find.text('Simpan'));
+    await tester.tap(find.text('Simpan'), warnIfMissed: false);
+    await tester.pumpAndSettle();
+    final inv = HiveBoxes.investments.values.single;
+    expect(inv.entries.length, 2);
+    expect(inv.profit, 100000);
+
+    await _tapText(tester, 'Tarik Dana');
+    await tester.enterText(_field('Jumlah'), '9000000');
+    await _tapText(tester, 'Simpan');
+    expect(find.text('Maksimal Rp 1.100.000'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5)); // let the message leave
+    await tester.pumpAndSettle();
+    expect(inv.entries.length, 2);
+    await tester.tap(find.textContaining('Tarik semua'));
+    await _tapText(tester, 'Simpan');
+    expect(inv.isClosed, isTrue);
+    expect(WalletProvider().balanceFor(kWalletBank), 100000);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('utang: tambah di baris yang sama masuk dompet, edit dibatasi', (tester) async {
+    await _boot(tester);
+    await _tapNav(tester, 'Utang');
+    expect(find.text('Titipan'), findsNothing);
+    await tester.tap(find.byType(FloatingActionButton));
+    await tester.pumpAndSettle();
+    await tester.enterText(_field('Nama Orang'), 'Budi');
+    await tester.enterText(_field('Jumlah'), '100000');
+    await tester.pump();
+    await _tapText(tester, 'Simpan');
+    await _tapText(tester, 'Budi');
+
+    await tester.tap(find.byType(DebtTile));
+    await tester.pumpAndSettle();
+    await _tapText(tester, 'Tambah Utang');
+    await tester.enterText(_field('Jumlah tambahan'), '50000');
+    await tester.pump();
+    expect(find.text('Total utang: Rp 150.000'), findsOneWidget);
+    await _tapText(tester, 'Tambah');
+    expect(WalletProvider().balanceFor(kWalletCash), 150000);
+
+    await tester.tap(find.byType(DebtTile));
+    await tester.pumpAndSettle();
+    await _tapText(tester, 'Tambah Utang');
+    await tester.enterText(_field('Jumlah tambahan'), '25000');
+    await tester.tap(find.byType(Switch));
+    await tester.pumpAndSettle();
+    await _tapText(tester, 'Tambah');
+    expect(HiveBoxes.debts.values.single.amount, 175000);
+    expect(WalletProvider().balanceFor(kWalletCash), 150000);
+
+    await tester.tap(find.byType(DebtTile));
+    await tester.pumpAndSettle();
+    await _tapText(tester, 'Bayar Sebagian');
+    await tester.enterText(_field('Jumlah bayar'), '75000');
+    await tester.pump();
+    await _tapText(tester, 'Bayar');
+    // Paying defaults to the first dompet in the list, Bank.
+    expect(WalletProvider().balanceFor(kWalletBank), -75000);
+    expect(WalletProvider().balanceFor(kWalletCash), 150000);
+
+    await tester.tap(find.byType(ListTile).last);
+    await tester.pumpAndSettle();
+    await _tapText(tester, 'Edit');
+    await tester.enterText(_field('Jumlah'), '50000');
+    await tester.pump();
+    expect(find.text('Minimal Rp 75.000 (sudah dibayar)'), findsOneWidget);
+
+    // Edit, then delete, that payment from the Transaksi tab.
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await _tapNav(tester, 'Transaksi');
+    // Total Kekayaan = saldo 75.000 + investasi 40.000 - utang 100.000.
+    await tester.element(find.byType(NavigationBar)).read<InvestmentProvider>().addInvestment(
+          name: 'Emas',
+          kind: InvestmentKind.values.first,
+          initialAmount: 40000,
+          date: DateTime(2026, 12, 1),
+          finance: tester.element(find.byType(NavigationBar)).read<FinanceProvider>(),
+        );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.visibility_off));
+    await tester.pumpAndSettle();
+    expect(find.text('Rp 75.000'), findsOneWidget);
+    await _tapText(tester, 'Saldo');
+    expect(find.text('Total Kekayaan'), findsOneWidget);
+    expect(find.text('Rp 15.000'), findsOneWidget);
+    await _tapText(tester, 'Bayar Utang');
+    await _tapText(tester, 'Edit');
+    await tester.enterText(_field('Jumlah'), '200000');
+    await _tapText(tester, 'Simpan Perubahan');
+    expect(find.text('Maksimal Rp 175.000'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(ListView).last, const Offset(0, 600));
+    await tester.pumpAndSettle();
+    await tester.enterText(_field('Jumlah'), '60000');
+    await _tapText(tester, 'Simpan Perubahan');
+    expect(HiveBoxes.debts.values.single.remaining, 115000);
+    await _tapText(tester, 'Bayar Utang');
+    await _tapText(tester, 'Edit');
+    await tester.tap(find.byIcon(Icons.delete_outline));
+    await tester.pumpAndSettle();
+    await _tapText(tester, 'Hapus');
+    expect(HiveBoxes.debts.values.single.remaining, 175000);
+    expect(WalletProvider().balanceFor(kWalletBank), 0);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('kunci aplikasi: gagal tetap terkunci, berhasil terbuka', (tester) async {
+    await openMemoryHive();
+    var accept = true;
+    var supported = false;
+    final lock = LockProvider(isSupported: () async => supported, authenticate: () async => accept);
+    expect(await lock.setEnabled(true), isNotNull);
+    expect(lock.enabled, isFalse);
+    supported = true;
+    expect(await lock.setEnabled(true), isNull);
+
+    accept = false;
+    await _boot(tester, lock: lock);
+    expect(find.text('Buka'), findsOneWidget);
+    expect(find.text('Transaksi Terbaru'), findsNothing);
+    await _tapText(tester, 'Buka');
+    expect(lock.locked, isTrue);
+    expect(await lock.setEnabled(false), isNotNull);
+    expect(lock.enabled, isTrue);
+
+    accept = true;
+    await _tapText(tester, 'Buka');
+    expect(find.text('Buka'), findsNothing);
+    expect(find.text('Transaksi Terbaru'), findsOneWidget);
+
+    // Short trips away don't lock; longer ones do.
+    final t = DateTime(2026);
+    lock.onLeave(t);
+    lock.onReturn(t.add(const Duration(seconds: 30)));
+    expect(lock.locked, isFalse);
+    lock.onLeave(t);
+    lock.onReturn(t.add(const Duration(minutes: 2)));
+    expect(lock.locked, isTrue);
+  });
+
+  testWidgets('Riwayat hanya berisi yang sudah lunas semua', (tester) async {
+    await _boot(tester);
+    final context = tester.element(find.byType(NavigationBar));
+    final assets = context.read<AssetProvider>();
+    final finance = context.read<FinanceProvider>();
+    for (final name in ['Belum', 'Sudah']) {
+      final d = await assets.addDebt(
+        personName: name,
+        amount: 1000,
+        direction: DebtDirection.iOweThem,
+        date: DateTime(2026, 12, 13),
+        walletId: kWalletCash,
+        financeProvider: finance,
+      );
+      if (name == 'Sudah') await assets.markDebtPaid(d, finance);
+    }
+    await _tapNav(tester, 'Utang');
+    await tester.tap(find.byTooltip('Riwayat'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sudah'), findsOneWidget);
+    expect(find.text('Belum'), findsNothing);
+    await _tapText(tester, 'Sudah');
+    expect(find.text('Utang 13 Des 2026'), findsOneWidget);
   });
 }

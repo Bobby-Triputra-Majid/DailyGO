@@ -2,8 +2,32 @@ import 'package:flutter/material.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import '../models/category_model.dart';
 import '../models/debt_model.dart';
+import '../models/investment_model.dart';
+import '../models/titipan_model.dart';
 import '../models/transaction_model.dart';
 import '../models/wallet_model.dart';
+
+const String kCatInvestasiMasuk = 'investasi_masuk';
+const String kCatInvestasiCair = 'investasi_cair';
+const String kCatTitipanMasuk = 'titipan_masuk';
+const String kCatTitipanKeluar = 'titipan_keluar';
+
+/// Opening balance / balance correction — money that was already the
+/// user's, so it's left out of Penghasilan by default.
+const String kCatSaldoAwal = 'saldo_awal';
+
+/// Categories only ever booked by the app itself (transfers, piutang/utang
+/// wallet rows, investments, titipan) — hidden from the manual category
+/// picker so they can't be picked for an ordinary income/expense.
+const Set<String> kSystemCategoryIds = {
+  'transfer',
+  'piutang_keluar',
+  'utang_masuk',
+  kCatInvestasiMasuk,
+  kCatInvestasiCair,
+  kCatTitipanMasuk,
+  kCatTitipanKeluar,
+};
 
 class HiveBoxes {
   static const String categoriesBoxName = 'categories';
@@ -11,11 +35,15 @@ class HiveBoxes {
   static const String debtsBoxName = 'debts';
   static const String settingsBoxName = 'settings';
   static const String walletsBoxName = 'wallets';
+  static const String investmentsBoxName = 'investments';
+  static const String titipanBoxName = 'titipan';
 
   static Box<CategoryModel> get categories => Hive.box<CategoryModel>(categoriesBoxName);
   static Box<TransactionModel> get transactions => Hive.box<TransactionModel>(transactionsBoxName);
   static Box<DebtModel> get debts => Hive.box<DebtModel>(debtsBoxName);
   static Box<WalletModel> get wallets => Hive.box<WalletModel>(walletsBoxName);
+  static Box<InvestmentModel> get investments => Hive.box<InvestmentModel>(investmentsBoxName);
+  static Box<TitipanModel> get titipan => Hive.box<TitipanModel>(titipanBoxName);
 
   /// Plain dynamic box for small app settings (e.g. dark mode, the price
   /// of a "ke kampus" trip) — no custom TypeAdapter needed for these.
@@ -27,12 +55,16 @@ class HiveBoxes {
     Hive.registerAdapter(TransactionModelAdapter());
     Hive.registerAdapter(DebtModelAdapter());
     Hive.registerAdapter(WalletModelAdapter());
+    Hive.registerAdapter(InvestmentModelAdapter());
+    Hive.registerAdapter(TitipanModelAdapter());
     await Hive.openBox<CategoryModel>(categoriesBoxName);
     await Hive.openBox<TransactionModel>(transactionsBoxName);
     await Hive.openBox<DebtModel>(debtsBoxName);
     await Hive.openBox<WalletModel>(walletsBoxName);
+    await Hive.openBox<InvestmentModel>(investmentsBoxName);
+    await Hive.openBox<TitipanModel>(titipanBoxName);
     await Hive.openBox(settingsBoxName);
-    await _seedDefaults();
+    await seedDefaults();
     await _seedWallets();
     await _migrateLegacyData();
   }
@@ -84,7 +116,7 @@ class HiveBoxes {
   /// upsert-if-missing instead of "only seed on an empty box" lets us add
   /// new default categories (e.g. 'grab_bonus') in app updates without
   /// losing them on installs that already have data.
-  static Future<void> _seedDefaults() async {
+  static Future<void> seedDefaults() async {
     final defaults = <CategoryModel>[
       CategoryModel(
         id: 'grab',
@@ -227,6 +259,52 @@ class HiveBoxes {
         type: TxType.expense,
         colorValue: 0xFF795548,
         iconCodePoint: Icons.account_balance.codePoint,
+        isDefault: true,
+      ),
+      // Both legs of moving money into / out of an investment — tagged
+      // isTransfer, so they move the dompet but never count as
+      // income/expense (the money didn't go anywhere, it's still yours).
+      CategoryModel(
+        id: kCatInvestasiMasuk,
+        name: 'Pindah ke Investasi',
+        type: TxType.expense,
+        colorValue: 0xFF283593,
+        iconCodePoint: Icons.trending_up.codePoint,
+        isDefault: true,
+      ),
+      CategoryModel(
+        id: kCatInvestasiCair,
+        name: 'Pencairan Investasi',
+        type: TxType.income,
+        colorValue: 0xFF283593,
+        iconCodePoint: Icons.trending_up.codePoint,
+        isDefault: true,
+      ),
+      // Money someone only asked to pass through ("nitip transfer") —
+      // tagged isTransfer so it moves the dompet without inflating
+      // Pemasukan/Pengeluaran.
+      CategoryModel(
+        id: kCatSaldoAwal,
+        name: 'Saldo Awal / Koreksi',
+        type: TxType.income,
+        colorValue: 0xFF37474F,
+        iconCodePoint: Icons.account_balance_wallet.codePoint,
+        isDefault: true,
+      ),
+      CategoryModel(
+        id: kCatTitipanMasuk,
+        name: 'Titipan Masuk',
+        type: TxType.income,
+        colorValue: 0xFF546E7A,
+        iconCodePoint: Icons.move_to_inbox.codePoint,
+        isDefault: true,
+      ),
+      CategoryModel(
+        id: kCatTitipanKeluar,
+        name: 'Titipan Keluar',
+        type: TxType.expense,
+        colorValue: 0xFF546E7A,
+        iconCodePoint: Icons.outbox.codePoint,
         isDefault: true,
       ),
     ];

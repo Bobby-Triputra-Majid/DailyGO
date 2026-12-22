@@ -28,6 +28,13 @@ const List<IconData> categoryIconChoices = [
   Icons.handshake,
   Icons.category,
   Icons.more_horiz,
+  Icons.trending_up,
+  Icons.move_to_inbox,
+  Icons.outbox,
+  Icons.call_made,
+  Icons.call_received,
+  Icons.swap_horiz,
+  Icons.account_balance,
 ];
 
 IconData iconFromCodePoint(int codePoint) {

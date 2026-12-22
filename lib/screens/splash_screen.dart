@@ -1,8 +1,21 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
+
+import '../providers/lock_provider.dart';
 import 'root_shell.dart';
 
-/// Brief branded splash shown once at cold start: the logo scales/fades
-/// in, holds for a moment, then hands off to the app.
+// Same blue as the native launch screen, so there's no color jump when
+// Flutter takes over.
+const Color _bg = Color(0xFF0E5EB3);
+const Color _bgDeep = Color(0xFF062F63);
+const Color _line = Color(0xFF6BE675);
+
+/// Shown once at cold start: a chart line climbs across the screen, the
+/// logo springs in with a pulse, the name appears letter by letter, then
+/// the app opens through a growing circle.
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
 
@@ -10,102 +23,246 @@ class SplashScreen extends StatefulWidget {
   State<SplashScreen> createState() => _SplashScreenState();
 }
 
-class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMixin {
-  late final AnimationController _controller;
-  late final Animation<double> _scale;
-  late final Animation<double> _opacity;
+class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderStateMixin {
+  static const _name = 'DailyGO';
 
-  /// A glossy highlight sweeping top-to-bottom across the full background
-  /// (not the logo/text) — the usual visual cue that something's loading
-  /// behind the scenes. Runs exactly twice, timed to finish right as the
-  /// splash hands off to the app.
-  late final AnimationController _shimmerController;
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 3000),
+  );
+  bool _started = false;
+
+  late final _chart = _part(0.0, 0.72, Curves.easeInOutSine);
+  late final _logoFade = _part(0.30, 0.42, Curves.easeOut);
+  late final _logoScale = _part(0.30, 0.55, Curves.easeOutBack);
+  late final _pulse = _part(0.44, 0.85, Curves.easeOutCubic);
+  late final _tagline = _part(0.76, 0.92, Curves.easeOut);
+  late final _letters = [
+    for (var i = 0; i < _name.length; i++) _part(0.52 + i * 0.03, 0.64 + i * 0.03, Curves.easeOutBack),
+  ];
+
+  Animation<double> _part(double from, double to, Curve curve) => CurvedAnimation(
+    parent: _controller,
+    curve: Interval(from, to, curve: curve),
+  );
 
   @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(vsync: this, duration: const Duration(milliseconds: 700));
-    _scale = CurvedAnimation(parent: _controller, curve: Curves.easeOutBack).drive(Tween(begin: 0.6, end: 1.0));
-    _opacity = CurvedAnimation(parent: _controller, curve: const Interval(0.0, 0.6)).drive(Tween(begin: 0.0, end: 1.0));
-    _controller.forward();
-    _shimmerController = AnimationController(vsync: this, duration: const Duration(milliseconds: 900))..repeat(count: 2);
-    _scheduleNext();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_started) return;
+    _started = true;
+    // Respect the phone's "remove animations" setting.
+    if (MediaQuery.of(context).disableAnimations) _controller.value = 1;
+    _run();
   }
 
-  Future<void> _scheduleNext() async {
-    await Future.delayed(const Duration(milliseconds: 1800));
-    if (mounted) {
-      Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => const RootShell()));
-    }
+  Future<void> _run() async {
+    if (_controller.value < 1) await _controller.forward().orCancel.catchError((_) {});
+    await Future.delayed(const Duration(milliseconds: 200));
+    if (!mounted) return;
+    context.read<LockProvider>().lockIfEnabled();
+    Navigator.of(context).pushReplacement(
+      PageRouteBuilder(
+        transitionDuration: const Duration(milliseconds: 550),
+        pageBuilder: (_, _, _) => const RootShell(),
+        transitionsBuilder: (_, animation, _, child) => AnimatedBuilder(
+          animation: animation,
+          builder: (_, child) => ClipPath(
+            clipBehavior: animation.isCompleted ? Clip.none : Clip.antiAlias,
+            clipper: _CircleReveal(Curves.easeInOutCubic.transform(animation.value)),
+            child: child,
+          ),
+          child: child,
+        ),
+      ),
+    );
   }
 
   @override
   void dispose() {
     _controller.dispose();
-    _shimmerController.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-
-    return Scaffold(
-      backgroundColor: colorScheme.primary,
-      body: Stack(
-        fit: StackFit.expand,
-        children: [
-          AnimatedBuilder(
-            animation: _shimmerController,
-            builder: (context, _) {
-              // Sweeps fully off-screen-top to off-screen-bottom each loop,
-              // spanning the full width, so the shine travels through the
-              // whole screen (not just a band through the middle) and
-              // resets clean.
-              final dy = -1.0 + 3.0 * _shimmerController.value;
-              return DecoratedBox(
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Scaffold(
+        backgroundColor: _bg,
+        body: AnimatedBuilder(
+          animation: _controller,
+          builder: (context, _) => Stack(
+            fit: StackFit.expand,
+            children: [
+              DecoratedBox(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
-                    begin: Alignment(-1, dy - 0.6),
-                    end: Alignment(1, dy + 0.6),
-                    colors: [colorScheme.primary, Colors.white.withOpacity(0.22), colorScheme.primary],
-                    stops: const [0.35, 0.5, 0.65],
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [_bg, Color.lerp(_bg, _bgDeep, _chart.value)!],
                   ),
                 ),
-              );
-            },
-          ),
-          Center(
-            child: FadeTransition(
-              opacity: _opacity,
-              child: ScaleTransition(
-                scale: _scale,
+              ),
+              CustomPaint(painter: _ChartPainter(_chart.value)),
+              Center(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    // The tightly-cropped square version (also used for the
-                    // app icon) — the original logo_aplikasi.png is a wide
-                    // 1024x559 file with lots of empty transparent margin
-                    // around the circle, which BoxFit.contain would turn
-                    // into an invisible gap above/below it here.
-                    Image.asset('assets/images/app_icon_source.png', width: 128, height: 128, fit: BoxFit.contain),
-                    const SizedBox(height: 6),
-                    const Text(
-                      'DailyGO',
-                      style: TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.bold, letterSpacing: 0.5),
+                    CustomPaint(
+                      painter: _PulsePainter(_pulse.value),
+                      child: Opacity(
+                        opacity: _logoFade.value,
+                        child: Transform.scale(
+                          scale: 0.3 + 0.7 * _logoScale.value,
+                          child: Image.asset('assets/images/app_icon_source.png', width: 148, height: 148),
+                        ),
+                      ),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Jadwal Teratur, Ongkos Terukur',
-                      style: TextStyle(color: Colors.white.withOpacity(0.8), fontSize: 13),
+                    const SizedBox(height: 14),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (var i = 0; i < _name.length; i++)
+                          Opacity(
+                            opacity: _letters[i].value.clamp(0.0, 1.0),
+                            child: Transform.translate(
+                              offset: Offset(0, 24 * (1 - _letters[i].value)),
+                              child: Text(
+                                _name[i],
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 32,
+                                  fontWeight: FontWeight.bold,
+                                  letterSpacing: 0.5,
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Opacity(
+                      opacity: _tagline.value * 0.85,
+                      child: const Text(
+                        'Jadwal Teratur, Ongkos Terukur',
+                        style: TextStyle(color: Colors.white, fontSize: 13, letterSpacing: 0.3),
+                      ),
                     ),
                   ],
                 ),
               ),
-            ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
+}
+
+/// Rising chart line, drawn from bottom-left to top-right with a glowing
+/// tip and a soft fill underneath.
+class _ChartPainter extends CustomPainter {
+  final double progress;
+  const _ChartPainter(this.progress);
+
+  static const _points = [
+    Offset(-0.02, 0.90),
+    Offset(0.18, 0.76),
+    Offset(0.32, 0.82),
+    Offset(0.52, 0.68),
+    Offset(0.72, 0.75),
+    Offset(0.90, 0.46),
+    Offset(1.04, 0.14),
+  ];
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (progress <= 0) return;
+    final path = Path();
+    for (var i = 0; i < _points.length; i++) {
+      final x = _points[i].dx * size.width;
+      final y = _points[i].dy * size.height;
+      i == 0 ? path.moveTo(x, y) : path.lineTo(x, y);
+    }
+    final metric = path.computeMetrics().first;
+    final end = metric.length * progress;
+    final drawn = metric.extractPath(0, end);
+    final tip = metric.getTangentForOffset(end)!.position;
+
+    final fill = Path.from(drawn)
+      ..lineTo(tip.dx, size.height)
+      ..lineTo(_points.first.dx * size.width, size.height)
+      ..close();
+    canvas.drawPath(
+      fill,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [_line.withValues(alpha: 0.20), _line.withValues(alpha: 0)],
+        ).createShader(Offset.zero & size),
+    );
+
+    final stroke = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeJoin = StrokeJoin.round
+      ..strokeCap = StrokeCap.round;
+    canvas.drawPath(
+      drawn,
+      stroke
+        ..strokeWidth = 12
+        ..color = _line.withValues(alpha: 0.18),
+    );
+    canvas.drawPath(
+      drawn,
+      stroke
+        ..strokeWidth = 3.5
+        ..color = _line.withValues(alpha: 0.75),
+    );
+    canvas.drawCircle(tip, 14, Paint()..color = _line.withValues(alpha: 0.25));
+    canvas.drawCircle(tip, 5, Paint()..color = Colors.white);
+  }
+
+  @override
+  bool shouldRepaint(_ChartPainter old) => old.progress != progress;
+}
+
+/// Two rings spreading out from behind the logo.
+class _PulsePainter extends CustomPainter {
+  final double progress;
+  const _PulsePainter(this.progress);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    for (final delay in const [0.0, 0.25]) {
+      final t = ((progress - delay) / (1 - delay)).clamp(0.0, 1.0);
+      if (t <= 0 || t >= 1) continue;
+      canvas.drawCircle(
+        size.center(Offset.zero),
+        size.width * (0.42 + 0.75 * t),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3 * (1 - t) + 0.5
+          ..color = Colors.white.withValues(alpha: 0.5 * (1 - t)),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_PulsePainter old) => old.progress != progress;
+}
+
+class _CircleReveal extends CustomClipper<Path> {
+  final double progress;
+  const _CircleReveal(this.progress);
+
+  @override
+  Path getClip(Size size) {
+    final radius = math.sqrt(size.width * size.width + size.height * size.height) / 2;
+    return Path()..addOval(Rect.fromCircle(center: size.center(Offset.zero), radius: radius * progress));
+  }
+
+  @override
+  bool shouldReclip(_CircleReveal old) => old.progress != progress;
 }

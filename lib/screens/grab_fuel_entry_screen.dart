@@ -65,7 +65,7 @@ class _GrabFuelEntryScreenState extends State<GrabFuelEntryScreen> {
                     value: _keKampus,
                     onChanged: (v) => setState(() => _keKampus = v ?? false),
                     title: const Text('Ke Kampus'),
-                    subtitle: Text('Rp${formatPlainThousands(hargaKeKampus)} / hari, bisa diubah di Pengaturan'),
+                    subtitle: Text('Rp${formatPlainThousands(hargaKeKampus)} / hari'),
                     controlAffinity: ListTileControlAffinity.leading,
                   ),
                   if (_keKampus)
@@ -73,7 +73,7 @@ class _GrabFuelEntryScreenState extends State<GrabFuelEntryScreen> {
                       padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
                       child: Row(
                         children: [
-                          const Text('Berapa hari ke kampus?'),
+                          const Text('Jumlah hari'),
                           const Spacer(),
                           IconButton(
                             onPressed: _hariKeKampus > 1 ? () => setState(() => _hariKeKampus--) : null,
@@ -112,7 +112,7 @@ class _GrabFuelEntryScreenState extends State<GrabFuelEntryScreen> {
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(color: colorScheme.errorContainer, borderRadius: BorderRadius.circular(10)),
               child: Text(
-                'Jatah ke kampus lebih besar dari jumlah isi BBM.',
+                'Biaya ke kampus melebihi total BBM',
                 style: TextStyle(color: colorScheme.onErrorContainer, fontWeight: FontWeight.w600),
               ),
             )

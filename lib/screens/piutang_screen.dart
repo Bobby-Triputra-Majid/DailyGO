@@ -61,7 +61,9 @@ class _PiutangScreenState extends State<PiutangScreen> {
         heroTag: 'fab_piutang',
         onPressed: () => Navigator.push(
           context,
-          MaterialPageRoute(builder: (_) => DebtEntryScreen(initialDirection: _direction)),
+          MaterialPageRoute(
+            builder: (_) => DebtEntryScreen(initialDirection: _direction),
+          ),
         ),
         child: const Icon(Icons.add),
       ),
@@ -72,7 +74,7 @@ class _PiutangScreenState extends State<PiutangScreen> {
             controller: _searchCtrl,
             onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
             decoration: InputDecoration(
-              hintText: 'Cari dari nama...',
+              hintText: 'Cari nama',
               prefixIcon: const Icon(Icons.search),
               suffixIcon: _query.isEmpty
                   ? null
@@ -87,6 +89,7 @@ class _PiutangScreenState extends State<PiutangScreen> {
           ),
           const SizedBox(height: 12),
           SegmentedButton<DebtDirection>(
+            showSelectedIcon: false,
             segments: const [
               ButtonSegment(value: DebtDirection.iOweThem, label: Text('Utang'), icon: Icon(Icons.call_made)),
               ButtonSegment(value: DebtDirection.theyOweMe, label: Text('Piutang'), icon: Icon(Icons.call_received)),
@@ -136,8 +139,8 @@ class _PiutangScreenState extends State<PiutangScreen> {
   }
 }
 
-/// Everyone who doesn't show up in the focused Piutang list anymore —
-/// their piutang is fully paid off (or they only ever had utang records).
+/// Everyone whose utang and piutang are all paid off, so they're no longer
+/// in the Utang or Piutang list.
 class PiutangRiwayatScreen extends StatefulWidget {
   const PiutangRiwayatScreen({super.key});
 
@@ -160,13 +163,13 @@ class _PiutangRiwayatScreenState extends State<PiutangRiwayatScreen> {
     final assetProvider = context.watch<AssetProvider>();
     final colorScheme = Theme.of(context).colorScheme;
 
-    var people = assetProvider.debtsByPerson.where((p) => p.unpaidReceivable <= 0).toList();
+    var people = assetProvider.debtsByPerson.where((p) => !p.hasUnpaid).toList();
     if (_query.isNotEmpty) {
       people = people.where((p) => p.personName.toLowerCase().contains(_query)).toList();
     }
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Riwayat Piutang')),
+      appBar: AppBar(title: const Text('Riwayat')),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: [
@@ -174,7 +177,7 @@ class _PiutangRiwayatScreenState extends State<PiutangRiwayatScreen> {
             controller: _searchCtrl,
             onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
             decoration: InputDecoration(
-              hintText: 'Cari dari nama...',
+              hintText: 'Cari nama',
               prefixIcon: const Icon(Icons.search),
               suffixIcon: _query.isEmpty
                   ? null
@@ -226,7 +229,7 @@ void confirmDeletePerson(BuildContext context, AssetProvider provider, String pe
     context: context,
     builder: (ctx) => AlertDialog(
       title: const Text('Hapus Data'),
-      content: Text('Semua riwayat utang/piutang untuk "$personName" (termasuk transaksi pelunasannya) akan dihapus.'),
+      content: Text('Hapus semua utang/piutang "$personName" beserta pembayarannya?'),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
         TextButton(

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/finance_provider.dart';
+import '../providers/lock_provider.dart';
 import '../providers/theme_provider.dart';
 import '../providers/wallet_provider.dart';
 import '../utils/currency_formatter.dart';
@@ -25,21 +26,18 @@ class SettingsScreen extends StatelessWidget {
             ListTile(
               leading: const Icon(Icons.account_balance_wallet_outlined),
               title: const Text('Dompet'),
-              subtitle: const Text('Cash, Saldo Grab, Bank — saldo & transfer'),
               onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WalletScreen())),
             ),
             const Divider(height: 1),
             ListTile(
               leading: const Icon(Icons.category_outlined),
               title: const Text('Kategori'),
-              subtitle: const Text('Kelola kategori pemasukan & pengeluaran'),
               onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CategoriesScreen())),
             ),
             const Divider(height: 1),
             ListTile(
               leading: const Icon(Icons.backup_outlined),
               title: const Text('Backup & Pulihkan Data'),
-              subtitle: const Text('Simpan atau pulihkan semua catatan'),
               onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BackupScreen())),
             ),
           ]),
@@ -50,7 +48,7 @@ class SettingsScreen extends StatelessWidget {
               builder: (context, financeProvider, _) => ListTile(
                 leading: const Icon(Icons.school_outlined),
                 title: const Text('Ke Kampus'),
-                subtitle: Text('Rp${formatPlainThousands(financeProvider.hargaKeKampus)} / hari — ketuk untuk ubah harga'),
+                subtitle: Text('Rp${formatPlainThousands(financeProvider.hargaKeKampus)} / hari'),
                 onTap: () => _editHargaKeKampus(context, financeProvider),
                 trailing: Switch(
                   value: financeProvider.aktifKeKampus,
@@ -63,7 +61,7 @@ class SettingsScreen extends StatelessWidget {
               builder: (context, financeProvider, _) => ListTile(
                 leading: const Icon(Icons.restaurant_outlined),
                 title: const Text('Catat Makan'),
-                subtitle: Text('Telur Rp${formatPlainThousands(financeProvider.hargaTelur)} / add on — ketuk untuk ubah harga'),
+                subtitle: Text('Telur Rp${formatPlainThousands(financeProvider.hargaTelur)} / butir'),
                 onTap: () => _editHargaTelur(context, financeProvider),
                 trailing: Switch(
                   value: financeProvider.aktifCatatMakan,
@@ -78,11 +76,28 @@ class SettingsScreen extends StatelessWidget {
                 title: const Text('Biaya Admin Transfer'),
                 subtitle: Text(
                   walletProvider.configuredAdminFees.isEmpty
-                      ? 'Belum ada default — otomatis terisi kalau sudah diatur'
-                      : '${walletProvider.configuredAdminFees.length} pasangan dompet diatur',
+                      ? 'Belum diatur'
+                      : '${walletProvider.configuredAdminFees.length} pasangan dompet',
                 ),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminFeeScreen())),
+              ),
+            ),
+          ]),
+          const SizedBox(height: 24),
+          _sectionHeader(context, 'Keamanan'),
+          _sectionCard([
+            Consumer<LockProvider>(
+              builder: (context, lock, _) => SwitchListTile(
+                secondary: const Icon(Icons.fingerprint),
+                title: const Text('Kunci Aplikasi'),
+                value: lock.enabled,
+                onChanged: (v) async {
+                  final problem = await lock.setEnabled(v);
+                  if (problem != null && context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(problem)));
+                  }
+                },
               ),
             ),
           ]),

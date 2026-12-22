@@ -26,15 +26,18 @@ class DebtTile extends StatelessWidget {
     final color = isReceivable ? Colors.green.shade700 : Colors.red.shade700;
     final hasPartialPayment = debt.paidAmount > 0 && !debt.isPaid;
 
-    String subtitle;
-    if (debt.isPaid) {
-      subtitle = '${formatShortDate(debt.date)} • Lunas';
-    } else if (hasPartialPayment) {
-      subtitle = 'Sudah dibayar ${formatRupiah(debt.paidAmount)} dari ${formatRupiah(debt.amount)}';
-    } else {
-      subtitle = formatShortDate(debt.date);
-    }
-    if (debt.additions.isNotEmpty) subtitle += ' • ${debt.additions.length}x tambah tagihan';
+    // Without a note the date is the title, so it isn't repeated below.
+    final hasNote = debt.note != null && debt.note!.isNotEmpty;
+    final subtitle = [
+      if (hasNote) formatShortDate(debt.date),
+      if (debt.isPaid)
+        'Lunas'
+      else if (hasPartialPayment)
+        'Dibayar ${formatRupiah(debt.paidAmount)} dari ${formatRupiah(debt.amount)}'
+      else if (!hasNote)
+        'Belum dibayar',
+      if (debt.additions.isNotEmpty) '${debt.additions.length}x tambah utang',
+    ].join(' • ');
 
     return ListTile(
       onTap: onTap,
@@ -42,7 +45,7 @@ class DebtTile extends StatelessWidget {
         backgroundColor: color.withOpacity(0.15),
         child: Icon(isReceivable ? Icons.call_received : Icons.call_made, color: color, size: 20),
       ),
-      title: Text(debt.note != null && debt.note!.isNotEmpty ? debt.note! : 'Catatan'),
+      title: Text(hasNote ? debt.note! : '${isReceivable ? 'Piutang' : 'Utang'} ${formatShortDate(debt.date)}'),
       subtitle: Text(subtitle, style: debt.isPaid ? TextStyle(color: colorScheme.onSurfaceVariant) : null),
       trailing: Text(
         formatRupiah(debt.isPaid ? debt.amount : debt.remaining),
@@ -82,11 +85,10 @@ void showDebtActions(BuildContext context, AssetProvider assetProvider, FinanceP
                 if (debt.direction == DebtDirection.iOweThem)
                   ListTile(
                     leading: const Icon(Icons.add_circle_outline),
-                    title: const Text('Tambah Tagihan'),
-                    subtitle: const Text('Tambah ke utang ini tanpa buat baris baru'),
+                    title: const Text('Tambah Utang'),
                     onTap: () {
                       Navigator.pop(ctx);
-                      _showAddToDebtDialog(context, assetProvider, debt);
+                      _showAddToDebtDialog(context, assetProvider, financeProvider, debt);
                     },
                   ),
                 ListTile(
@@ -109,13 +111,13 @@ void showDebtActions(BuildContext context, AssetProvider assetProvider, FinanceP
               if (debt.additions.isNotEmpty)
                 ExpansionTile(
                   leading: const Icon(Icons.receipt_long_outlined),
-                  title: Text('Riwayat tambah tagihan (${debt.additions.length})'),
+                  title: Text('Riwayat tambah utang (${debt.additions.length})'),
                   children: [
                     for (final a in debt.additions.reversed)
                       ListTile(
                         dense: true,
-                        title: Text(a.note ?? 'Tambah tagihan'),
-                        subtitle: Text(formatShortDate(a.date)),
+                        title: Text(a.note ?? 'Tambah utang'),
+                        subtitle: Text('${formatShortDate(a.date)}${a.transactionId == null ? ' • tidak masuk dompet' : ''}'),
                         trailing: Text('+${formatRupiah(a.amount)}'),
                       ),
                   ],
@@ -202,13 +204,13 @@ void _showPartialPaymentDialog(BuildContext context, AssetProvider assetProvider
             children: [
               Text('Sisa utang: ${formatRupiah(debt.remaining)}'),
               const SizedBox(height: 12),
-              AmountField(controller: ctrl, label: 'Jumlah dibayar sekarang', onChanged: (_) => setState(() {})),
+              AmountField(controller: ctrl, label: 'Jumlah bayar', onChanged: (_) => setState(() {})),
               const SizedBox(height: 14),
               WalletDropdown(wallets: wallets, value: walletId, onChanged: (v) => setState(() => walletId = v)),
               if (tooMuch)
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
-                  child: Text('Tidak boleh lebih dari sisa utang.', style: TextStyle(color: Theme.of(ctx).colorScheme.error, fontSize: 12)),
+                  child: Text('Melebihi sisa utang', style: TextStyle(color: Theme.of(ctx).colorScheme.error, fontSize: 12)),
                 ),
             ],
           ),
@@ -230,10 +232,15 @@ void _showPartialPaymentDialog(BuildContext context, AssetProvider assetProvider
   );
 }
 
-/// Asks how much to add onto an existing utang (e.g. a new purchase on
-/// Spaylater) plus an optional note for what it was. No dompet changes
-/// until the utang is actually paid.
-void _showAddToDebtDialog(BuildContext context, AssetProvider assetProvider, DebtModel debt) {
+/// Asks how much to add onto an existing utang and which dompet the money
+/// lands in. The switch covers credit purchases (e.g. Spaylater), where
+/// the utang grows but no money is received.
+void _showAddToDebtDialog(BuildContext context, AssetProvider assetProvider, FinanceProvider financeProvider, DebtModel debt) {
+  final wallets = context.read<WalletProvider>().wallets;
+  var walletId = wallets.any((w) => w.id == debt.walletId)
+      ? debt.walletId!
+      : (wallets.isNotEmpty ? wallets.first.id : kWalletCash);
+  var intoWallet = true;
   final amountCtrl = TextEditingController();
   final noteCtrl = TextEditingController();
   showDialog(
@@ -242,24 +249,41 @@ void _showAddToDebtDialog(BuildContext context, AssetProvider assetProvider, Deb
       builder: (ctx, setState) {
         final entered = parseFormattedAmount(amountCtrl.text);
         return AlertDialog(
-          title: const Text('Tambah Tagihan'),
+          scrollable: true,
+          title: const Text('Tambah Utang'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Sisa utang sekarang: ${formatRupiah(debt.remaining)}'),
+              Text('Sisa utang: ${formatRupiah(debt.remaining)}'),
               const SizedBox(height: 12),
               AmountField(controller: amountCtrl, label: 'Jumlah tambahan', onChanged: (_) => setState(() {})),
               const SizedBox(height: 12),
               TextField(
                 controller: noteCtrl,
-                decoration: const InputDecoration(labelText: 'Catatan (opsional)', hintText: 'mis. beli sepatu'),
+                decoration: const InputDecoration(labelText: 'Catatan (opsional)'),
               ),
+              const SizedBox(height: 4),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Masuk dompet'),
+                value: intoWallet,
+                onChanged: (v) => setState(() => intoWallet = v),
+              ),
+              if (intoWallet) ...[
+                const SizedBox(height: 8),
+                WalletDropdown(
+                  wallets: wallets,
+                  value: walletId,
+                  label: 'Masuk ke dompet',
+                  onChanged: (v) => setState(() => walletId = v),
+                ),
+              ],
               if (entered > 0)
                 Padding(
                   padding: const EdgeInsets.only(top: 10),
                   child: Text(
-                    'Sisa utang jadi ${formatRupiah(debt.remaining + entered)}. Saldo dompet tidak berubah.',
+                    'Total utang: ${formatRupiah(debt.remaining + entered)}',
                     style: TextStyle(fontSize: 12, color: Theme.of(ctx).colorScheme.onSurfaceVariant),
                   ),
                 ),
@@ -271,7 +295,13 @@ void _showAddToDebtDialog(BuildContext context, AssetProvider assetProvider, Deb
               onPressed: entered <= 0
                   ? null
                   : () {
-                      assetProvider.addToDebt(debt, entered, note: noteCtrl.text);
+                      assetProvider.addToDebt(
+                        debt,
+                        entered,
+                        financeProvider,
+                        walletId: intoWallet ? walletId : null,
+                        note: noteCtrl.text,
+                      );
                       Navigator.pop(ctx);
                     },
               child: const Text('Tambah'),

@@ -298,25 +298,6 @@ class _GrabEntryScreenState extends State<GrabEntryScreen> {
         padding: const EdgeInsets.all(16),
         children: [
           if (!_isEdit) ...[_modeSwitcher(), const SizedBox(height: 16)],
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(color: colorScheme.primaryContainer, borderRadius: BorderRadius.circular(12)),
-            child: Row(
-              children: [
-                Icon(Icons.info_outline, color: colorScheme.onPrimaryContainer, size: 20),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    _isOffline
-                        ? 'Trip offline (di luar aplikasi) — selalu tunai, cukup isi jumlah yang diterima, tidak ada minimal ongkos/potongan sistem.'
-                        : 'Isi tagihan trip. Minimal ongkos Rp${formatPlainThousands(kGrabMinimumFare)} otomatis dari sistem. Kalau bayar tunai dan ada kelebihan uang, otomatis jadi Tip.',
-                    style: TextStyle(color: colorScheme.onPrimaryContainer, fontSize: 12.5),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 20),
           const Text('Jenis Trip', style: TextStyle(fontWeight: FontWeight.w600)),
           const SizedBox(height: 8),
           SegmentedButton<_TripType>(
@@ -370,13 +351,6 @@ class _GrabEntryScreenState extends State<GrabEntryScreen> {
               label: 'Uang Bersih (opsional)',
               onChanged: (_) => setState(() {}),
             ),
-            const Padding(
-              padding: EdgeInsets.only(top: 6),
-              child: Text(
-                'Isi kalau pendapatan bersih yang dikredit sistem Grab lebih kecil dari tagihan. Selisihnya dicatat sebagai Biaya Admin Grab (mengurangi Saldo Grab) — uang cash yang Anda terima (Ongkos + Tip) tetap dicatat penuh. Kosongkan kalau tidak ada potongan.',
-                style: TextStyle(fontSize: 11.5, color: Colors.grey),
-              ),
-            ),
           ] else ...[
             const SizedBox(height: 20),
             AmountField(
@@ -395,7 +369,7 @@ class _GrabEntryScreenState extends State<GrabEntryScreen> {
                 onChanged: (v) => setState(() => _tipIsCash = v),
                 title: const Text('Tip diterima tunai', style: TextStyle(fontSize: 14)),
                 subtitle: Text(
-                  _tipIsCash ? 'Masuk dompet Cash' : 'Masuk dompet Saldo Grab (lewat aplikasi)',
+                  _tipIsCash ? 'Cash' : 'Saldo Grab',
                   style: const TextStyle(fontSize: 11.5),
                 ),
               ),
@@ -447,7 +421,7 @@ class _GrabEntryScreenState extends State<GrabEntryScreen> {
                 Padding(
                   padding: const EdgeInsets.only(top: 4),
                   child: Text(
-                    'Total koin melebihi cash trip ini (${formatRupiah(_cashFromThisTrip)}).',
+                    'Melebihi cash trip (${formatRupiah(_cashFromThisTrip)})',
                     style: TextStyle(color: colorScheme.error, fontSize: 12),
                   ),
                 ),
@@ -489,7 +463,7 @@ class _GrabEntryScreenState extends State<GrabEntryScreen> {
                   CheckboxListTile(
                     value: _telur,
                     onChanged: (v) => setState(() => _telur = v ?? false),
-                    title: Text('+ Telur (Rp${formatPlainThousands(hargaTelur)} / butir), bisa diubah di Pengaturan'),
+                    title: Text('+ Telur (Rp${formatPlainThousands(hargaTelur)} / butir)'),
                     controlAffinity: ListTileControlAffinity.leading,
                   ),
                   if (_telur)
@@ -530,7 +504,7 @@ class _GrabEntryScreenState extends State<GrabEntryScreen> {
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(color: colorScheme.errorContainer, borderRadius: BorderRadius.circular(10)),
               child: Text(
-                'Uang yang diterima kurang ${formatRupiah(_fare - _received)} dari tagihan — tetap bisa disimpan.',
+                'Uang diterima kurang ${formatRupiah(_fare - _received)}',
                 style: TextStyle(color: colorScheme.onErrorContainer, fontWeight: FontWeight.w600),
               ),
             ),
@@ -555,11 +529,11 @@ class _GrabEntryScreenState extends State<GrabEntryScreen> {
                   _breakdownRow('Total Cash Diterima', total - _topUp, colorScheme.onTertiaryContainer, bold: true),
                   if (_topUp > 0) ...[
                     const SizedBox(height: 8),
-                    _breakdownRow('Subsidi ke Saldo Grab (bukan cash)', _topUp, colorScheme.onTertiaryContainer),
+                    _breakdownRow('Subsidi ke Saldo Grab', _topUp, colorScheme.onTertiaryContainer),
                   ],
                   if (_adminFee > 0) ...[
                     const SizedBox(height: 8),
-                    _breakdownRow('Biaya Admin Grab (dari Saldo Grab)', -_adminFee, colorScheme.onTertiaryContainer),
+                    _breakdownRow('Biaya Admin Grab', -_adminFee, colorScheme.onTertiaryContainer),
                     Divider(height: 20, color: colorScheme.onTertiaryContainer.withOpacity(0.25)),
                     _breakdownRow('Pendapatan Bersih', total - _adminFee, colorScheme.onTertiaryContainer, bold: true),
                   ],
@@ -882,24 +856,6 @@ class _GrabSlotFormState extends State<_GrabSlotForm> {
       padding: const EdgeInsets.all(16),
       children: [
         if (widget.header != null) ...[widget.header!, const SizedBox(height: 16)],
-        Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(color: colorScheme.primaryContainer, borderRadius: BorderRadius.circular(12)),
-          child: Row(
-            children: [
-              Icon(Icons.info_outline, color: colorScheme.onPrimaryContainer, size: 20),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'Isi jumlah trip & total pendapatan bersih satu slot, lalu Saldo Kredit + Saldo Tunai yang tampil di aplikasi Grab sekarang. '
-                  'Pembagian Tunai/Saldo Grab dihitung otomatis. Pastikan tarik saldo/top up/bonus sudah dicatat dulu.',
-                  style: TextStyle(color: colorScheme.onPrimaryContainer, fontSize: 12.5),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 20),
         TextField(
           controller: _tripCtrl,
           keyboardType: TextInputType.number,
@@ -911,13 +867,12 @@ class _GrabSlotFormState extends State<_GrabSlotForm> {
         const SizedBox(height: 20),
         AmountField(controller: _totalCtrl, label: 'Total Pendapatan Bersih Slot', onChanged: (_) => setState(() {})),
         const SizedBox(height: 24),
-        const Text('Saldo Grab Saat Ini (di aplikasi Grab)', style: TextStyle(fontWeight: FontWeight.w600)),
+        const Text('Saldo di Aplikasi Grab', style: TextStyle(fontWeight: FontWeight.w600)),
         const SizedBox(height: 4),
         Text(
           _isEdit
-              ? 'Kosongkan kalau hanya mengubah jumlah trip/total — pembagian Saldo Grab sebelumnya '
-                  '(${_signedRupiah(_ownSaldoEffect)}) dipertahankan.'
-              : 'Saldo Grab tercatat di aplikasi ini: ${_signedRupiah(_baseline(wallets))}',
+              ? 'Sebelumnya: ${_signedRupiah(_ownSaldoEffect)}'
+              : 'Tercatat: ${_signedRupiah(_baseline(wallets))}',
           style: const TextStyle(fontSize: 11.5, color: Colors.grey),
         ),
         const SizedBox(height: 12),
@@ -944,13 +899,6 @@ class _GrabSlotFormState extends State<_GrabSlotForm> {
           ),
         const SizedBox(height: 20),
         AmountField(controller: _tipCtrl, label: 'Tip Tunai (opsional)', onChanged: (_) => setState(() {})),
-        const Padding(
-          padding: EdgeInsets.only(top: 6),
-          child: Text(
-            'Tip yang diberikan tunai (tidak termasuk di total Grab). Masuk dompet Cash.',
-            style: TextStyle(fontSize: 11.5, color: Colors.grey),
-          ),
-        ),
         if (!_isEdit) ...[
           const SizedBox(height: 20),
           const Text('Pisahkan Uang Logam/Gopek', style: TextStyle(fontWeight: FontWeight.w600)),
@@ -986,7 +934,7 @@ class _GrabSlotFormState extends State<_GrabSlotForm> {
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Text(
-                'Total koin ${formatRupiah(_coinTotal)} melebihi uang tunai slot ini (${formatRupiah(cashInHand)}).',
+                'Koin ${formatRupiah(_coinTotal)} melebihi tunai slot (${formatRupiah(cashInHand)})',
                 style: TextStyle(color: colorScheme.error, fontSize: 12),
               ),
             ),
@@ -1012,8 +960,7 @@ class _GrabSlotFormState extends State<_GrabSlotForm> {
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(color: colorScheme.errorContainer, borderRadius: BorderRadius.circular(10)),
             child: Text(
-              'Saldo Grab naik ${formatRupiah(delta ?? 0)}, lebih besar dari total slot ${formatRupiah(_total)}. '
-              'Kemungkinan ada bonus/insentif/top up yang belum dicatat, atau saldo/total salah ketik.',
+              'Kenaikan Saldo Grab ${formatRupiah(delta ?? 0)} melebihi total slot ${formatRupiah(_total)}',
               style: TextStyle(color: colorScheme.onErrorContainer, fontWeight: FontWeight.w600),
             ),
           ),
@@ -1023,9 +970,7 @@ class _GrabSlotFormState extends State<_GrabSlotForm> {
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
             child: Text(
-              _saldoIncomplete
-                  ? 'Isi Saldo Kredit dan Saldo Tunai dua-duanya (ketik 0 kalau memang kosong).'
-                  : 'Isi Saldo Kredit dan Saldo Tunai untuk menghitung pembagian Tunai/Saldo Grab.',
+              'Saldo Kredit & Saldo Tunai wajib diisi',
               style: TextStyle(fontSize: 12, color: _saldoIncomplete ? colorScheme.error : colorScheme.onSurfaceVariant),
             ),
           ),

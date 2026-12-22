@@ -2,6 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
+/// Longest amount that can be typed (999 triliun) — beyond this the number
+/// no longer fits an int/double exactly.
+const int _maxDigits = 15;
+
 class ThousandsSeparatorInputFormatter extends TextInputFormatter {
   final NumberFormat _formatter = NumberFormat.decimalPattern('id_ID');
 
@@ -11,6 +15,7 @@ class ThousandsSeparatorInputFormatter extends TextInputFormatter {
     if (digitsOnly.isEmpty) {
       return newValue.copyWith(text: '');
     }
+    if (digitsOnly.length > _maxDigits) return oldValue;
     final number = int.parse(digitsOnly);
     final newText = _formatter.format(number);
     return TextEditingValue(
@@ -49,7 +54,7 @@ class AmountField extends StatelessWidget {
   /// presses on the plain numeric keyboard.
   void _addThreeZeros() {
     final digits = controller.text.replaceAll(RegExp(r'[^0-9]'), '');
-    if (digits.isEmpty) return;
+    if (digits.isEmpty || digits.length + 3 > _maxDigits) return;
     final newText = NumberFormat.decimalPattern('id_ID').format(int.parse('${digits}000'));
     controller.value = TextEditingValue(text: newText, selection: TextSelection.collapsed(offset: newText.length));
     onChanged?.call(newText);

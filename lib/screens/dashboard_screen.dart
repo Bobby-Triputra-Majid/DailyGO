@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../models/category_model.dart';
 import '../providers/asset_provider.dart';
 import '../providers/finance_provider.dart';
+import '../providers/investment_provider.dart';
 import '../utils/currency_formatter.dart';
 import '../utils/date_period.dart';
 import '../utils/grouping.dart';
@@ -12,6 +13,7 @@ import '../widgets/transaction_tile.dart';
 import 'add_transaction_screen.dart';
 import 'grab_tab_screen.dart';
 import 'history_screen.dart';
+import 'investment_screen.dart';
 import 'settings_screen.dart';
 import 'wallet_screen.dart';
 
@@ -28,11 +30,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
   final _searchCtrl = TextEditingController();
   String _query = '';
 
-  /// When on, Saldo also counts piutang that hasn't been paid yet (added)
-  /// and utang that hasn't been paid off yet (subtracted) — "what I'd have
-  /// if everyone settled up right now" — on top of the real, already-in-hand
-  /// balance.
-  bool _includePiutang = false;
+  /// Off: Saldo, the money in every dompet. On: Total Kekayaan, which also
+  /// counts investments and unpaid piutang, minus unpaid utang.
+  bool _showWealth = false;
+
+  /// Amounts on the main card start hidden every time, so they're never
+  /// on display just from opening the app. Deliberately not saved.
+  bool _hideAmounts = true;
 
   @override
   void dispose() {
@@ -44,6 +48,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Widget build(BuildContext context) {
     final provider = context.watch<FinanceProvider>();
     final assetProvider = context.watch<AssetProvider>();
+    final investmentValue = context.watch<InvestmentProvider>().totalValue;
     final range = PeriodUtils.rangeFor(_periodType, _anchor);
     // Grab trip money (fare + tip) is real money, so it still counts
     // toward Saldo/Pemasukan here — but the individual "Trip Grab" rows
@@ -134,6 +139,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
             onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WalletScreen())),
           ),
           IconButton(
+            tooltip: 'Penghasilan',
+            icon: const Icon(Icons.payments_outlined),
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const IncomeScreen())),
+          ),
+          IconButton(
             tooltip: 'Pengaturan',
             icon: const Icon(Icons.settings_outlined),
             onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsScreen())),
@@ -158,31 +168,35 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
             const SizedBox(height: 16),
             GradientStatCard(
-              title: _includePiutang ? 'Saldo + Piutang - Utang' : 'Saldo',
-              mainValue: _includePiutang
-                  ? allTimeBalance + assetProvider.totalReceivable - assetProvider.totalPayable
+              title: _showWealth ? 'Total Kekayaan' : 'Saldo',
+              mainValue: _showWealth
+                  ? allTimeBalance + investmentValue + assetProvider.totalReceivable - assetProvider.totalPayable
                   : allTimeBalance,
-              toggleOn: _includePiutang,
-              onToggle: () => setState(() => _includePiutang = !_includePiutang),
-              toggleTooltip: _includePiutang ? 'Sembunyikan piutang/utang dari Saldo' : 'Tambahkan piutang & utang ke Saldo',
-              stats: [
-                StatItemData(icon: Icons.arrow_downward, label: 'Pemasukan', value: income, color: kStatIncomeColor),
-                StatItemData(icon: Icons.arrow_upward, label: 'Pengeluaran', value: expense, color: kStatExpenseColor),
-                if (_includePiutang)
-                  StatItemData(
-                    icon: Icons.call_received,
-                    label: 'Piutang',
-                    value: assetProvider.totalReceivable,
-                    color: kStatIncomeColor,
-                  ),
-                if (_includePiutang)
-                  StatItemData(
-                    icon: Icons.call_made,
-                    label: 'Utang',
-                    value: assetProvider.totalPayable,
-                    color: kStatExpenseColor,
-                  ),
-              ],
+              hidden: _hideAmounts,
+              onToggleHidden: () => setState(() => _hideAmounts = !_hideAmounts),
+              toggleIcon: Icons.swap_horiz,
+              onToggle: () => setState(() => _showWealth = !_showWealth),
+              toggleTooltip: _showWealth ? 'Lihat Saldo' : 'Lihat Total Kekayaan',
+              stats: _showWealth
+                  ? [
+                      StatItemData(icon: Icons.candlestick_chart, label: 'Investasi', value: investmentValue),
+                      StatItemData(
+                        icon: Icons.call_received,
+                        label: 'Piutang',
+                        value: assetProvider.totalReceivable,
+                        color: kStatIncomeColor,
+                      ),
+                      StatItemData(
+                        icon: Icons.call_made,
+                        label: 'Utang',
+                        value: assetProvider.totalPayable,
+                        color: kStatExpenseColor,
+                      ),
+                    ]
+                  : [
+                      StatItemData(icon: Icons.arrow_downward, label: 'Pemasukan', value: income, color: kStatIncomeColor),
+                      StatItemData(icon: Icons.arrow_upward, label: 'Pengeluaran', value: expense, color: kStatExpenseColor),
+                    ],
             ),
             const SizedBox(height: 20),
             _buildSearchBar(context),
@@ -203,7 +217,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 padding: const EdgeInsets.symmetric(vertical: 24),
                 child: Center(
                   child: Text(
-                    _query.isEmpty ? 'Belum ada transaksi di waktu ini' : 'Tidak ada catatan yang cocok',
+                    _query.isEmpty ? 'Belum ada transaksi' : 'Tidak ada catatan yang cocok',
                     style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
                   ),
                 ),
@@ -255,7 +269,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
           TextButton(
             onPressed: () {
-              provider.deleteTransaction(entry.primary.id);
+              context.read<AssetProvider>().deleteTransaction(entry.primary.id, provider);
               Navigator.pop(ctx, true);
             },
             child: const Text('Hapus', style: TextStyle(color: Colors.red)),

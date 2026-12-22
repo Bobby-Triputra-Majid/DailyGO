@@ -54,6 +54,16 @@ class GradientStatCard extends StatelessWidget {
   final VoidCallback? onToggle;
   final String? toggleTooltip;
 
+  /// When given, the toggle is this icon right beside the title (tapping
+  /// either one works) instead of an eye at the right edge.
+  final IconData? toggleIcon;
+
+  /// Masks every amount on the card.
+  final bool hidden;
+
+  /// When given, shows an eye icon that flips [hidden].
+  final VoidCallback? onToggleHidden;
+
   const GradientStatCard({
     super.key,
     required this.title,
@@ -64,12 +74,15 @@ class GradientStatCard extends StatelessWidget {
     this.toggleOn,
     this.onToggle,
     this.toggleTooltip,
+    this.toggleIcon,
+    this.hidden = false,
+    this.onToggleHidden,
   });
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final showTrend = previousValue != null && previousValue != mainValue;
+    final showTrend = !hidden && previousValue != null && previousValue != mainValue;
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -85,10 +98,30 @@ class GradientStatCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Expanded(
-                child: Text(title, style: TextStyle(color: Colors.white.withOpacity(0.85), fontSize: 13)),
-              ),
-              if (onToggle != null)
+              if (onToggle != null && toggleIcon != null)
+                Tooltip(
+                  message: toggleTooltip ?? '',
+                  child: InkWell(
+                    onTap: onToggle,
+                    borderRadius: BorderRadius.circular(8),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(title, style: TextStyle(color: Colors.white.withOpacity(0.85), fontSize: 13)),
+                          const SizedBox(width: 6),
+                          Icon(toggleIcon, size: 18, color: Colors.white.withOpacity(0.85)),
+                        ],
+                      ),
+                    ),
+                  ),
+                )
+              else
+                Expanded(
+                  child: Text(title, style: TextStyle(color: Colors.white.withOpacity(0.85), fontSize: 13)),
+                ),
+              if (onToggle != null && toggleIcon == null)
                 Tooltip(
                   message: toggleTooltip ?? '',
                   child: InkWell(
@@ -110,13 +143,39 @@ class GradientStatCard extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Text(
-                formatRupiah(mainValue),
-                style: const TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.bold),
+              Flexible(
+                fit: onToggleHidden != null ? FlexFit.tight : FlexFit.loose,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    hidden ? 'Rp ••••••' : formatRupiah(mainValue),
+                    style: const TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.bold),
+                  ),
+                ),
               ),
               if (showTrend) ...[
                 const SizedBox(width: 8),
                 _TrendBadge(current: mainValue, previous: previousValue!),
+              ],
+              // Pinned to the right edge, so it stays put however wide the
+              // amount is.
+              if (onToggleHidden != null) ...[
+                Tooltip(
+                  message: hidden ? 'Tampilkan nominal' : 'Sembunyikan nominal',
+                  child: InkWell(
+                    onTap: onToggleHidden,
+                    customBorder: const CircleBorder(),
+                    child: Padding(
+                      padding: const EdgeInsets.all(4),
+                      child: Icon(
+                        hidden ? Icons.visibility_off : Icons.visibility,
+                        size: 22,
+                        color: Colors.white.withOpacity(0.85),
+                      ),
+                    ),
+                  ),
+                ),
               ],
             ],
           ),
@@ -135,7 +194,7 @@ class GradientStatCard extends StatelessWidget {
   List<Widget> _buildStatRow() {
     final widgets = <Widget>[];
     for (var i = 0; i < stats.length; i++) {
-      widgets.add(Expanded(child: _StatItem(data: stats[i])));
+      widgets.add(Expanded(child: _StatItem(data: stats[i], hidden: hidden)));
       if (i != stats.length - 1) {
         widgets.add(Container(width: 1, height: 36, color: Colors.white24));
       }
@@ -163,8 +222,9 @@ class _TrendBadge extends StatelessWidget {
 
 class _StatItem extends StatelessWidget {
   final StatItemData data;
+  final bool hidden;
 
-  const _StatItem({required this.data});
+  const _StatItem({required this.data, required this.hidden});
 
   @override
   Widget build(BuildContext context) {
@@ -193,7 +253,7 @@ class _StatItem extends StatelessWidget {
                   fit: BoxFit.scaleDown,
                   alignment: Alignment.centerLeft,
                   child: Text(
-                    formatRupiah(data.value, withSymbol: false),
+                    hidden ? '••••••' : formatRupiah(data.value, withSymbol: false),
                     style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
                   ),
                 ),

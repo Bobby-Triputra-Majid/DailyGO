@@ -92,13 +92,6 @@ class _WalletTransferScreenState extends State<WalletTransferScreen> {
           AmountField(controller: _amountCtrl, label: 'Jumlah', onChanged: (_) => setState(() {})),
           const SizedBox(height: 20),
           AmountField(controller: _feeCtrl, label: 'Biaya Admin (opsional)', onChanged: (_) => setState(() {})),
-          const Padding(
-            padding: EdgeInsets.only(top: 6),
-            child: Text(
-              'Kalau diisi, dompet tujuan menerima jumlah di atas dikurangi biaya admin, dan biaya ini tercatat sebagai pengeluaran nyata.',
-              style: TextStyle(fontSize: 11.5, color: Colors.grey),
-            ),
-          ),
           const SizedBox(height: 20),
           InkWell(
             onTap: _pickDate,

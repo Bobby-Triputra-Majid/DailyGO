@@ -112,7 +112,7 @@ class _CategoryEditScreenState extends State<CategoryEditScreen> {
   Future<void> _save() async {
     final name = _nameCtrl.text.trim();
     if (name.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Nama kategori tidak boleh kosong')));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Nama wajib diisi')));
       return;
     }
     final provider = context.read<FinanceProvider>();

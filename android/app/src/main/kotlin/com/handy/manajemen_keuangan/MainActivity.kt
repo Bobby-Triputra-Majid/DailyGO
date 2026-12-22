@@ -1,5 +1,6 @@
 package com.handy.manajemen_keuangan
 
-import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterFragmentActivity
 
-class MainActivity : FlutterActivity()
+// FragmentActivity is what the fingerprint/PIN prompt (local_auth) needs.
+class MainActivity : FlutterFragmentActivity()

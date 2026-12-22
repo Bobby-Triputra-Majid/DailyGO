@@ -4,21 +4,27 @@ import 'package:hive/hive.dart';
 /// iOweThem = utang (saya berutang ke orang).
 enum DebtDirection { theyOweMe, iOweThem }
 
-/// One "Tambah Tagihan" entry — e.g. another purchase put on Spaylater
-/// that grows an existing utang instead of becoming a new record.
+/// One "Tambah Utang" entry — borrowing more on an existing utang instead
+/// of creating a new record.
 class DebtAddition {
   final double amount;
   final DateTime date;
   final String? note;
 
-  const DebtAddition({required this.amount, required this.date, this.note});
+  /// The wallet transaction that put [amount] into a dompet. Null when no
+  /// money was received (e.g. a purchase on Spaylater).
+  final String? transactionId;
 
-  Map<String, dynamic> toMap() => {'amount': amount, 'date': date.millisecondsSinceEpoch, 'note': note};
+  const DebtAddition({required this.amount, required this.date, this.note, this.transactionId});
+
+  Map<String, dynamic> toMap() =>
+      {'amount': amount, 'date': date.millisecondsSinceEpoch, 'note': note, 'transactionId': transactionId};
 
   factory DebtAddition.fromMap(Map m) => DebtAddition(
         amount: (m['amount'] as num).toDouble(),
         date: DateTime.fromMillisecondsSinceEpoch(m['date'] as int),
         note: m['note'] as String?,
+        transactionId: m['transactionId'] as String?,
       );
 }
 
@@ -56,7 +62,7 @@ class DebtModel extends HiveObject {
   /// wallet tracking.
   String? originTransactionId;
 
-  /// Every "Tambah Tagihan" made on this record, oldest first. Already
+  /// Every "Tambah Utang" made on this record, oldest first. Already
   /// included in [amount]; kept only so the user can see what was added.
   List<DebtAddition> additions;
 

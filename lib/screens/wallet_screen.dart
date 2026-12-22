@@ -170,7 +170,6 @@ class _WalletCard extends StatelessWidget {
           children: [
             ListTile(
               title: Text(wallet.name, style: const TextStyle(fontWeight: FontWeight.bold)),
-              subtitle: const Text('Kelola dompet ini'),
             ),
             ListTile(
               leading: const Icon(Icons.drive_file_rename_outline),
@@ -203,7 +202,7 @@ class _WalletCard extends StatelessWidget {
               subtitle: canDelete
                   ? null
                   : Text(
-                      wallet.isDefault ? 'Dompet bawaan tidak bisa dihapus' : 'Masih ada riwayat transaksi di dompet ini',
+                      wallet.isDefault ? 'Dompet bawaan' : 'Masih ada transaksi',
                       style: const TextStyle(fontSize: 11.5),
                     ),
               onTap: canDelete
@@ -245,7 +244,7 @@ class _WalletCard extends StatelessWidget {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Hapus Dompet'),
-        content: Text('Hapus dompet "${wallet.name}"? Tindakan ini tidak bisa dibatalkan.'),
+        content: Text('Hapus dompet "${wallet.name}"?'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
           TextButton(
@@ -259,7 +258,7 @@ class _WalletCard extends StatelessWidget {
     final ok = await walletProvider.deleteWallet(wallet.id);
     if (!ok && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Dompet ini tidak bisa dihapus.')),
+        const SnackBar(content: Text('Dompet tidak bisa dihapus')),
       );
     }
   }

@@ -149,32 +149,115 @@ class AssetProvider extends ChangeNotifier {
   /// mistyped (e.g. 1.000.000 instead of 100.000) — and shifts the origin
   /// row by that same difference so the dompet follows the correction.
   /// It's applied as a difference, not by overwriting with the new total,
-  /// so earlier "Tambah Tagihan"/note-only changes (already in the debt's
-  /// amount but never in the dompet) stay out of the dompet.
+  /// so earlier note-only changes (already in the debt's amount but never
+  /// in the dompet) stay out of the dompet. A reduction bigger than the
+  /// origin row itself spills over into the "Tambah Utang" rows.
   ///
   /// A legacy debt with no origin row stays without one (previously an
   /// edit booked its full amount into Cash as if it were just borrowed).
   Future<void> updateDebt(DebtModel debt, FinanceProvider financeProvider, {double walletAmountDelta = 0}) async {
+    final isReceivable = debt.direction == DebtDirection.theyOweMe;
+    var delta = walletAmountDelta;
     final origin = debt.originTransactionId == null ? null : HiveBoxes.transactions.get(debt.originTransactionId);
     if (origin == null) {
       debt.originTransactionId = null;
       debt.walletId = null;
     } else {
-      final isReceivable = debt.direction == DebtDirection.theyOweMe;
       origin
         ..type = isReceivable ? TxType.expense : TxType.income
         ..categoryId = isReceivable ? 'piutang_keluar' : 'utang_masuk'
         ..date = debt.date
         ..note = isReceivable ? 'Piutang ke ${debt.personName}' : 'Utang dari ${debt.personName}'
         ..walletId = debt.walletId ?? origin.walletId;
-      if (walletAmountDelta != 0) {
-        origin.amount = (origin.amount + walletAmountDelta).clamp(0.0, double.infinity);
+      if (delta != 0) {
+        final target = origin.amount + delta;
+        origin.amount = target < 0 ? 0 : target;
+        delta = target < 0 ? target : 0;
       }
       await financeProvider.updateTransaction(origin);
     }
+    for (final a in debt.additions) {
+      final tx = a.transactionId == null ? null : HiveBoxes.transactions.get(a.transactionId);
+      if (tx == null) continue;
+      tx
+        ..type = isReceivable ? TxType.expense : TxType.income
+        ..categoryId = isReceivable ? 'piutang_keluar' : 'utang_masuk'
+        ..note = _additionLabel(debt, a.note);
+      if (delta < 0) {
+        final target = tx.amount + delta;
+        tx.amount = target < 0 ? 0 : target;
+        delta = target < 0 ? target : 0;
+      }
+      await financeProvider.updateTransaction(tx);
+    }
+    // Editing the amount can settle a partly-paid debt, or reopen a paid one.
+    _refreshPaidStatus(debt);
     await HiveBoxes.debts.put(debt.id, debt);
     _sortedDebtsCache = null;
     notifyListeners();
+  }
+
+  void _refreshPaidStatus(DebtModel debt) {
+    final settled = debt.paidAmount > 0 && debt.remaining <= 0;
+    if (settled == debt.isPaid) return;
+    debt.isPaid = settled;
+    debt.paidDate = settled ? nowWib() : null;
+  }
+
+  /// The debt that transaction [txId] is a payment for, or null when it's
+  /// an ordinary transaction.
+  DebtModel? debtForPayment(String txId) {
+    for (final d in HiveBoxes.debts.values) {
+      if (d.settlementTransactionIds.contains(txId)) return d;
+    }
+    return null;
+  }
+
+  /// Deletes a transaction from a transaction list. If it was a payment
+  /// toward a debt, that amount becomes owed again.
+  Future<void> deleteTransaction(String txId, FinanceProvider financeProvider) async {
+    final debt = debtForPayment(txId);
+    final amount = HiveBoxes.transactions.get(txId)?.amount ?? 0;
+    await financeProvider.deleteTransaction(txId);
+    if (debt == null) return;
+    debt.settlementTransactionIds = debt.settlementTransactionIds.where((id) => id != txId).toList();
+    await _changePaid(debt, -amount);
+  }
+
+  /// Saves an edited transaction whose amount used to be [oldAmount]. If
+  /// it's a payment toward a debt, what's still owed follows the change.
+  Future<void> updateTransaction(TransactionModel tx, double oldAmount, FinanceProvider financeProvider) async {
+    await financeProvider.updateTransaction(tx);
+    final debt = debtForPayment(tx.id);
+    if (debt != null) await _changePaid(debt, tx.amount - oldAmount);
+  }
+
+  Future<void> _changePaid(DebtModel debt, double delta) async {
+    debt.paidAmount = (debt.paidAmount + delta).clamp(0.0, debt.amount);
+    _refreshPaidStatus(debt);
+    await HiveBoxes.debts.put(debt.id, debt);
+    _sortedDebtsCache = null;
+    notifyListeners();
+  }
+
+  String _additionLabel(DebtModel debt, String? note) {
+    final base = debt.direction == DebtDirection.theyOweMe
+        ? 'Tambah piutang ke ${debt.personName}'
+        : 'Tambah utang dari ${debt.personName}';
+    return note == null ? base : '$base ($note)';
+  }
+
+  /// Removes every wallet transaction booked for [debt]: its creation, each
+  /// "Tambah Utang", and each payment.
+  Future<void> _deleteDebtTransactions(DebtModel debt, FinanceProvider financeProvider) async {
+    final ids = [
+      ...debt.settlementTransactionIds,
+      ?debt.originTransactionId,
+      for (final a in debt.additions) ?a.transactionId,
+    ];
+    for (final id in ids) {
+      await financeProvider.deleteTransaction(id);
+    }
   }
 
   /// Deletes a debt record, along with the wallet transaction booked for
@@ -183,14 +266,7 @@ class AssetProvider extends ChangeNotifier {
   /// and dompet balances after the debt itself is gone.
   Future<void> deleteDebt(String id, FinanceProvider financeProvider) async {
     final debt = HiveBoxes.debts.get(id);
-    if (debt != null) {
-      for (final txId in debt.settlementTransactionIds) {
-        await financeProvider.deleteTransaction(txId);
-      }
-      if (debt.originTransactionId != null) {
-        await financeProvider.deleteTransaction(debt.originTransactionId!);
-      }
-    }
+    if (debt != null) await _deleteDebtTransactions(debt, financeProvider);
     await HiveBoxes.debts.delete(id);
     _sortedDebtsCache = null;
     notifyListeners();
@@ -202,12 +278,7 @@ class AssetProvider extends ChangeNotifier {
   Future<void> deletePersonDebts(String personName, FinanceProvider financeProvider) async {
     final matching = debtsForPerson(personName);
     for (final d in matching) {
-      for (final txId in d.settlementTransactionIds) {
-        await financeProvider.deleteTransaction(txId);
-      }
-      if (d.originTransactionId != null) {
-        await financeProvider.deleteTransaction(d.originTransactionId!);
-      }
+      await _deleteDebtTransactions(d, financeProvider);
     }
     for (final d in matching) {
       await HiveBoxes.debts.delete(d.id);
@@ -216,19 +287,41 @@ class AssetProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// "Tambah Tagihan" — grows an existing utang (e.g. another purchase
-  /// on Spaylater this month) instead of creating a new record. No dompet
-  /// moves: the goods were bought on credit, and the money only leaves a
-  /// dompet when the utang is paid (Bayar Sebagian / Tandai Lunas books
-  /// that as a real expense). The origin wallet row, if any, is left
-  /// alone for the same reason.
-  Future<void> addToDebt(DebtModel debt, double amount, {String? note}) async {
+  /// "Tambah Utang" — grows an existing utang instead of creating a new
+  /// record. The borrowed money lands in [walletId], booked as its own
+  /// transfer-tagged row like the one made at creation. Pass a null
+  /// [walletId] when no money was received (e.g. goods bought on
+  /// Spaylater): then only the utang grows and no dompet moves.
+  Future<void> addToDebt(
+    DebtModel debt,
+    double amount,
+    FinanceProvider financeProvider, {
+    required String? walletId,
+    String? note,
+  }) async {
     if (debt.isPaid || amount <= 0) return;
     final trimmed = note?.trim();
+    final cleanNote = (trimmed == null || trimmed.isEmpty) ? null : trimmed;
+    final date = nowWib();
+    String? transactionId;
+    if (walletId != null) {
+      final isReceivable = debt.direction == DebtDirection.theyOweMe;
+      transactionId = financeProvider.generateId();
+      await financeProvider.addTransaction(TransactionModel(
+        id: transactionId,
+        type: isReceivable ? TxType.expense : TxType.income,
+        amount: amount,
+        categoryId: isReceivable ? 'piutang_keluar' : 'utang_masuk',
+        date: date,
+        note: _additionLabel(debt, cleanNote),
+        walletId: walletId,
+        isTransfer: true,
+      ));
+    }
     debt.amount += amount;
     debt.additions = [
       ...debt.additions,
-      DebtAddition(amount: amount, date: nowWib(), note: (trimmed == null || trimmed.isEmpty) ? null : trimmed),
+      DebtAddition(amount: amount, date: date, note: cleanNote, transactionId: transactionId),
     ];
     await HiveBoxes.debts.put(debt.id, debt);
     _sortedDebtsCache = null;

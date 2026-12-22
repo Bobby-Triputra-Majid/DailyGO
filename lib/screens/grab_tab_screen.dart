@@ -146,8 +146,8 @@ class _GrabTabScreenState extends State<GrabTabScreen> {
             toggleOn: _includeCostsInNet,
             onToggle: () => setState(() => _includeCostsInNet = !_includeCostsInNet),
             toggleTooltip: _includeCostsInNet
-                ? 'Sembunyikan BBM & Makan dari Pendapatan Bersih'
-                : 'Lihat Pendapatan Bersih setelah dikurangi BBM & Makan',
+                ? 'Tanpa BBM & Makan'
+                : 'Dikurangi BBM & Makan',
             stats: [
               // Shown net of Biaya Admin (Grab's commission) so this chip
               // plus Tip always adds up to Pendapatan Bersih above, instead
@@ -174,7 +174,7 @@ class _GrabTabScreenState extends State<GrabTabScreen> {
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 24),
               child: Center(
-                child: Text('Belum ada trip Grab di waktu ini', style: TextStyle(color: colorScheme.onSurfaceVariant)),
+                child: Text('Belum ada trip', style: TextStyle(color: colorScheme.onSurfaceVariant)),
               ),
             )
           else
@@ -206,7 +206,7 @@ class _GrabTabScreenState extends State<GrabTabScreen> {
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 24),
               child: Center(
-                child: Text('Belum ada isi minyak Grab di waktu ini', style: TextStyle(color: colorScheme.onSurfaceVariant)),
+                child: Text('Belum ada BBM', style: TextStyle(color: colorScheme.onSurfaceVariant)),
               ),
             )
           else
@@ -233,7 +233,7 @@ class _GrabTabScreenState extends State<GrabTabScreen> {
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 24),
               child: Center(
-                child: Text('Belum ada catatan makan di waktu ini', style: TextStyle(color: colorScheme.onSurfaceVariant)),
+                child: Text('Belum ada catatan makan', style: TextStyle(color: colorScheme.onSurfaceVariant)),
               ),
             )
           else
@@ -362,7 +362,7 @@ class _GrabTabScreenState extends State<GrabTabScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Hapus Catatan'),
-        content: const Text('Catatan biaya makan ini akan dihapus.'),
+        content: const Text('Hapus biaya makan ini?'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
           TextButton(
@@ -383,7 +383,7 @@ class _GrabTabScreenState extends State<GrabTabScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Hapus Catatan'),
-        content: const Text('Catatan isi minyak ini akan dihapus.'),
+        content: const Text('Hapus catatan BBM ini?'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
           TextButton(

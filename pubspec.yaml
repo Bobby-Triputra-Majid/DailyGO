@@ -58,6 +58,10 @@ dependencies:
   # Where a dompet's logo image gets saved on-device
   path_provider: ^2.1.6
 
+  # Kunci Aplikasi: the phone's own fingerprint/PIN prompt
+  local_auth: ^3.0.4
+  local_auth_android: ^2.4.0
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

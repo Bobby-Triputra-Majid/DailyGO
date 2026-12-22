@@ -6,6 +6,9 @@ import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 import '../providers/asset_provider.dart';
 import '../providers/finance_provider.dart';
+import '../providers/investment_provider.dart';
+import '../providers/titipan_provider.dart';
+import '../providers/wallet_provider.dart';
 import '../utils/backup_service.dart';
 
 class BackupScreen extends StatefulWidget {
@@ -20,36 +23,16 @@ class _BackupScreenState extends State<BackupScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-
     return Scaffold(
       appBar: AppBar(title: const Text('Backup & Pulihkan Data')),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(color: colorScheme.primaryContainer, borderRadius: BorderRadius.circular(12)),
-            child: Row(
-              children: [
-                Icon(Icons.info_outline, color: colorScheme.onPrimaryContainer, size: 20),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'Data hanya tersimpan di HP ini. Backup secara berkala supaya tidak hilang kalau aplikasi dihapus.',
-                    style: TextStyle(color: colorScheme.onPrimaryContainer, fontSize: 12.5),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 24),
           Card(
             margin: EdgeInsets.zero,
             child: ListTile(
               leading: const Icon(Icons.upload_outlined),
               title: const Text('Backup Data'),
-              subtitle: const Text('Simpan semua catatan ke sebuah file'),
               trailing: _busy ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.chevron_right),
               onTap: _busy ? null : _export,
             ),
@@ -60,7 +43,6 @@ class _BackupScreenState extends State<BackupScreen> {
             child: ListTile(
               leading: const Icon(Icons.download_outlined),
               title: const Text('Pulihkan Data'),
-              subtitle: const Text('Ganti data saat ini dengan file backup'),
               trailing: _busy ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.chevron_right),
               onTap: _busy ? null : _import,
             ),
@@ -96,13 +78,13 @@ class _BackupScreenState extends State<BackupScreen> {
       builder: (ctx) => AlertDialog(
         title: const Text('Pulihkan Data?'),
         content: const Text(
-          'Semua kategori, transaksi, dan utang/piutang yang ada SEKARANG akan diganti dengan isi file ini. Lanjutkan?',
+          'Semua data saat ini akan diganti dengan isi file.',
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Ya, Pulihkan', style: TextStyle(color: Colors.red)),
+            child: const Text('Pulihkan', style: TextStyle(color: Colors.red)),
           ),
         ],
       ),
@@ -116,6 +98,9 @@ class _BackupScreenState extends State<BackupScreen> {
       if (mounted) {
         context.read<FinanceProvider>().refresh();
         context.read<AssetProvider>().refresh();
+        context.read<WalletProvider>().refresh();
+        context.read<InvestmentProvider>().refresh();
+        context.read<TitipanProvider>().refresh();
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Data berhasil dipulihkan')));
       }
     } catch (_) {

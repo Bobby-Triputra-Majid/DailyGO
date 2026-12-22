@@ -49,7 +49,9 @@ class _DebtEntryScreenState extends State<DebtEntryScreen> {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final amount = parseFormattedAmount(_amountCtrl.text);
-    final canSave = _nameCtrl.text.trim().isNotEmpty && amount > 0;
+    final paid = widget.existing?.paidAmount ?? 0;
+    final belowPaid = amount > 0 && amount < paid;
+    final canSave = _nameCtrl.text.trim().isNotEmpty && amount > 0 && !belowPaid;
     final knownNames =
         (!_isEdit && widget.initialName == null) ? context.watch<AssetProvider>().knownPersonNames : const <String>[];
 
@@ -76,12 +78,8 @@ class _DebtEntryScreenState extends State<DebtEntryScreen> {
               ButtonSegment(value: DebtDirection.theyOweMe, label: Text('Piutang')),
             ],
             selected: {_direction},
-            onSelectionChanged: (s) => setState(() => _direction = s.first),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            _direction == DebtDirection.theyOweMe ? 'Piutang: orang lain berutang ke Anda' : 'Utang: Anda berutang ke orang lain',
-            style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 12.5),
+            // Payments already booked only make sense in the original direction.
+            onSelectionChanged: paid > 0 ? null : (s) => setState(() => _direction = s.first),
           ),
           const SizedBox(height: 20),
           TextField(
@@ -91,8 +89,6 @@ class _DebtEntryScreenState extends State<DebtEntryScreen> {
           ),
           if (knownNames.isNotEmpty) ...[
             const SizedBox(height: 10),
-            Text('Atau pilih yang sudah ada:', style: TextStyle(color: colorScheme.onSurfaceVariant, fontSize: 12.5)),
-            const SizedBox(height: 8),
             Wrap(
               spacing: 8,
               runSpacing: 8,
@@ -106,14 +102,12 @@ class _DebtEntryScreenState extends State<DebtEntryScreen> {
           ],
           const SizedBox(height: 20),
           AmountField(controller: _amountCtrl, label: 'Jumlah', onChanged: (_) => setState(() {})),
-          if (_isEdit)
+          if (belowPaid)
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Text(
-                widget.existing!.originTransactionId != null
-                    ? 'Kalau jumlah diubah, Anda akan ditanya: koreksi salah ketik (saldo dompet ikut disesuaikan) atau hanya ubah catatan.'
-                    : 'Catatan lama tanpa dompet — mengubah jumlah tidak mengubah saldo dompet.',
-                style: TextStyle(fontSize: 12, color: colorScheme.onSurfaceVariant),
+                'Minimal ${formatRupiah(paid)} (sudah dibayar)',
+                style: TextStyle(color: colorScheme.error, fontSize: 12),
               ),
             ),
           // An old debt recorded before dompet tracking has no wallet
@@ -149,7 +143,7 @@ class _DebtEntryScreenState extends State<DebtEntryScreen> {
           ),
           const SizedBox(height: 32),
           FilledButton(
-            onPressed: canSave ? _save : null,
+            onPressed: canSave ? _submit : null,
             style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
             child: const Text('Simpan'),
           ),
@@ -167,6 +161,19 @@ class _DebtEntryScreenState extends State<DebtEntryScreen> {
     );
     if (picked != null) {
       setState(() => _date = DateTime(picked.year, picked.month, picked.day, _date.hour, _date.minute));
+    }
+  }
+
+  /// Set while saving, so a double tap can't record the same thing twice.
+  bool _saving = false;
+
+  Future<void> _submit() async {
+    if (_saving) return;
+    _saving = true;
+    try {
+      await _save();
+    } finally {
+      _saving = false;
     }
   }
 
@@ -219,20 +226,20 @@ class _DebtEntryScreenState extends State<DebtEntryScreen> {
     return showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Jumlah diubah'),
-        content: Text('Dari ${formatRupiah(oldAmount)} menjadi ${formatRupiah(newAmount)}. Ini karena apa?'),
+        title: const Text('Ubah Jumlah'),
+        content: Text('${formatRupiah(oldAmount)} → ${formatRupiah(newAmount)}'),
         actions: [
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               FilledButton(
                 onPressed: () => Navigator.pop(ctx, true),
-                child: Text('Salah ketik — sesuaikan dompet\n($walletEffect)', textAlign: TextAlign.center),
+                child: Text('Sesuaikan dompet\n($walletEffect)', textAlign: TextAlign.center),
               ),
               const SizedBox(height: 8),
               OutlinedButton(
                 onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('Hanya ubah catatan\n(saldo dompet tetap)', textAlign: TextAlign.center),
+                child: const Text('Ubah catatan saja\n(Saldo dompet tetap)', textAlign: TextAlign.center),
               ),
               TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
             ],
@@ -247,7 +254,7 @@ class _DebtEntryScreenState extends State<DebtEntryScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Hapus Catatan'),
-        content: const Text('Catatan utang/piutang ini akan dihapus.'),
+        content: const Text('Hapus catatan ini? Saldo dompet akan disesuaikan.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
           TextButton(

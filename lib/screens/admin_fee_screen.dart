@@ -26,7 +26,7 @@ class AdminFeeScreen extends StatelessWidget {
               child: Padding(
                 padding: const EdgeInsets.all(24),
                 child: Text(
-                  'Belum ada biaya admin default. Tambahkan per pasangan dompet (misalnya Bank ke OVO) supaya otomatis terisi tiap kali Transfer dibuka untuk pasangan itu.',
+                  'Belum ada biaya admin',
                   textAlign: TextAlign.center,
                   style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
                 ),
@@ -98,7 +98,7 @@ class AdminFeeScreen extends StatelessWidget {
                   const Padding(
                     padding: EdgeInsets.only(top: 8),
                     child: Text(
-                      'Dari dan Ke Dompet tidak boleh sama.',
+                      'Dompet tidak boleh sama',
                       style: TextStyle(color: Colors.red, fontSize: 12),
                     ),
                   ),

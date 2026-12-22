@@ -81,7 +81,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
           if (breakdown.isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 40),
-              child: Center(child: Text('Belum ada data di waktu ini', style: TextStyle(color: colorScheme.onSurfaceVariant))),
+              child: Center(child: Text('Belum ada data', style: TextStyle(color: colorScheme.onSurfaceVariant))),
             )
           else
             Card(
