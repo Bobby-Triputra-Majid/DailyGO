@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import '../models/category_model.dart';
 import '../providers/asset_provider.dart';
 import '../providers/finance_provider.dart';
 import '../providers/investment_provider.dart';
@@ -51,19 +50,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final assetProvider = context.watch<AssetProvider>();
     final investmentValue = context.watch<InvestmentProvider>().totalValue;
     final range = PeriodUtils.rangeFor(_periodType, _anchor);
-    // Grab trip money (fare + tip) is real money, so it still counts
-    // toward Saldo/Pemasukan here — but the individual "Trip Grab" rows
-    // are left out of the recent list, since they're already listed one
-    // by one on the Grab tab.
+    // The individual "Trip Grab" rows are left out of the recent list, since
+    // they're already listed one by one on the Grab tab.
     const tripGrabLabel = 'Trip Grab';
-    final income = provider.totalForType(range, TxType.income);
-    // Biaya Admin Grab (Grab's own commission) still reduces Saldo for
-    // real — allTimeBalance below isn't adjusted — but it's Grab's cut,
-    // not something bought, so it's left out of the Pengeluaran figure
-    // shown here (still visible in Saldo Grab's own wallet history).
-    final adminFeeInRange =
-        provider.transactionsInRange(range, categoryId: 'biaya_admin').fold(0.0, (s, t) => s + t.amount);
-    final expense = provider.totalForType(range, TxType.expense) - adminFeeInRange;
+    // Same figures as Laporan: money lent, borrowed or paid back is neither
+    // earned nor spent.
+    final flow = provider.cashFlow(range);
+    final income = flow.income.fold(0.0, (s, e) => s + e.$2);
+    final expense = flow.expense.fold(0.0, (s, e) => s + e.$2);
     // Saldo itself is cumulative (all-time), not limited to the selected
     // period — otherwise it'd look like it resets to 0 every time the
     // period rolls over, even though past income (e.g. savings) is still

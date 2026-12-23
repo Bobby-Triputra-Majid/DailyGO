@@ -22,6 +22,7 @@ import 'package:manajemen_keuangan/providers/theme_provider.dart';
 import 'package:manajemen_keuangan/providers/titipan_provider.dart';
 import 'package:manajemen_keuangan/providers/wallet_provider.dart';
 import 'package:manajemen_keuangan/widgets/debt_tile.dart';
+import 'package:manajemen_keuangan/widgets/gradient_stat_card.dart';
 import 'package:manajemen_keuangan/utils/backup_service.dart';
 import 'package:manajemen_keuangan/widgets/category_picker_sheet.dart';
 import 'package:manajemen_keuangan/utils/date_period.dart';
@@ -457,7 +458,15 @@ void main() {
     expect(before.opening + sum(before.income) - sum(before.expense) + before.debts, flow.opening);
 
     await tester.pumpAndSettle();
+    // Home: angka yang sama dengan Laporan, tanpa pelunasan dan utang.
+    double stat(String label) => tester
+        .widgetList<HeroCard>(find.byType(HeroCard))
+        .expand((c) => c.stats)
+        .singleWhere((s) => s.label == label)
+        .value;
+    expect((stat('Pemasukan'), stat('Pengeluaran')), (0, 14500));
     await _tapNav(tester, 'Laporan');
+    expect((stat('Masuk'), stat('Keluar')), (0, 14500));
     expect(find.text('Rp 430.000'), findsOneWidget);
     expect(find.text('Rp 520.500'), findsOneWidget);
     expect(find.text('+Rp 100.000'), findsOneWidget);

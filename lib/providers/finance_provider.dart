@@ -189,20 +189,6 @@ class FinanceProvider extends ChangeNotifier {
     );
   }
 
-  Map<CategoryModel, double> categoryBreakdown(PeriodRange range, TxType type, {String? excludeGroupLabel}) {
-    final totals = <String, double>{};
-    for (final t in transactionsInRange(range, type: type, excludeGroupLabel: excludeGroupLabel)) {
-      totals[t.categoryId] = (totals[t.categoryId] ?? 0) + t.amount;
-    }
-    final result = <CategoryModel, double>{};
-    totals.forEach((catId, total) {
-      final cat = categoryById(catId);
-      if (cat != null) result[cat] = total;
-    });
-    final entries = result.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
-    return Map.fromEntries(entries);
-  }
-
   Future<void> addTransaction(TransactionModel tx) async {
     await HiveBoxes.transactions.put(tx.id, tx);
     _sortedTransactionsCache = null;
