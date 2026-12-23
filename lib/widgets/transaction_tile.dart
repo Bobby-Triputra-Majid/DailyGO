@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_slidable/flutter_slidable.dart';
+import 'package:provider/provider.dart';
 import '../models/category_model.dart';
+import '../providers/asset_provider.dart';
 import '../utils/currency_formatter.dart';
 import '../utils/date_period.dart';
 import '../utils/grouping.dart';
 import '../utils/icon_catalog.dart';
+import 'debt_tile.dart';
 import 'entry_list.dart';
 import 'grab_trip_breakdown.dart';
 import 'motion.dart';
@@ -213,6 +216,27 @@ class TransactionTile extends StatelessWidget {
               if (note != null && note.isNotEmpty) ...[
                 const SizedBox(height: 12),
                 _detailRow(ctx, Icons.notes_outlined, note),
+              ],
+              if (entry.isSplitPayment) ...[
+                const SizedBox(height: 14),
+                for (final t in [...entry.transactions]..sort((a, b) => a.id.compareTo(b.id)))
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 5),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            debtTitle(ctx.read<AssetProvider>().debtForPayment(t.id)),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 13),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Text(formatRupiah(t.amount), style: const TextStyle(fontSize: 15)),
+                      ],
+                    ),
+                  ),
               ],
               if (hasBreakdown) GrabTripBreakdown(entry: entry),
               // A trip's tip is already in the breakdown; a shortage isn't.

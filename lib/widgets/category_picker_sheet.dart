@@ -6,26 +6,29 @@ import '../providers/finance_provider.dart';
 import '../screens/category_edit_screen.dart';
 import '../utils/icon_catalog.dart';
 
-Future<CategoryModel?> showCategoryPicker(BuildContext context, TxType type) {
+Future<CategoryModel?> showCategoryPicker(BuildContext context, TxType type, {Set<String> exclude = const {}}) {
   return showModalBottomSheet<CategoryModel>(
     context: context,
     isScrollControlled: true,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-    builder: (ctx) => CategoryPickerSheet(type: type),
+    builder: (ctx) => CategoryPickerSheet(type: type, exclude: exclude),
   );
 }
 
 class CategoryPickerSheet extends StatelessWidget {
   final TxType type;
 
-  const CategoryPickerSheet({super.key, required this.type});
+  /// Category ids left out.
+  final Set<String> exclude;
+
+  const CategoryPickerSheet({super.key, required this.type, this.exclude = const {}});
 
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<FinanceProvider>();
     final cats = provider
         .categoriesOfType(type)
-        .where((c) => !c.isHidden && !kSystemCategoryIds.contains(c.id))
+        .where((c) => !c.isHidden && !kSystemCategoryIds.contains(c.id) && !exclude.contains(c.id))
         .toList();
 
     return SafeArea(

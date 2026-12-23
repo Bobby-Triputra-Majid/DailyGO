@@ -2,6 +2,7 @@
 // and the investasi/utang flows as the user would tap through them.
 
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -26,6 +27,7 @@ import 'package:manajemen_keuangan/widgets/gradient_stat_card.dart';
 import 'package:manajemen_keuangan/utils/backup_service.dart';
 import 'package:manajemen_keuangan/widgets/category_picker_sheet.dart';
 import 'package:manajemen_keuangan/utils/date_period.dart';
+import 'package:manajemen_keuangan/utils/grouping.dart';
 import 'package:manajemen_keuangan/utils/income_summary.dart';
 import 'package:provider/provider.dart';
 
@@ -582,5 +584,136 @@ void main() {
     check(0, 0);
     expect(HiveBoxes.transactions.values, isEmpty);
     expect(tester.takeException(), isNull);
+  });
+
+  Future<List<DebtModel>> lend(AssetProvider assets, FinanceProvider finance, List<double> amounts,
+          {DebtDirection direction = DebtDirection.theyOweMe}) async =>
+      [
+        for (final (i, a) in amounts.indexed)
+          await assets.addDebt(
+            personName: 'Budi',
+            amount: a,
+            direction: direction,
+            date: DateTime(2026, 12, 1 + i),
+            walletId: kWalletBank,
+            financeProvider: finance,
+            note: 'B${i + 1}',
+          ),
+      ];
+
+  testWidgets('bayar cicilan dibagi ke beberapa baris, lalu dihapus', (tester) async {
+    await _boot(tester);
+    final context = tester.element(find.byType(NavigationBar));
+    final assets = context.read<AssetProvider>();
+    final finance = context.read<FinanceProvider>();
+    final cash = WalletProvider();
+    final debts = await lend(assets, finance, [500000, 700000, 1300000, 3500000]);
+    await lend(assets, finance, [90000], direction: DebtDirection.iOweThem);
+    List<double> left() => [for (final d in debts) HiveBoxes.debts.get(d.id)!.remaining];
+
+    await tester.pumpAndSettle();
+    await _tapNav(tester, 'Utang');
+    await _tapText(tester, 'Budi');
+    await _tapText(tester, 'Bayar');
+    expect(find.text('Isi jumlah'), findsOneWidget);
+    await tester.enterText(_field('Bayar'), '6000001');
+    await tester.pumpAndSettle();
+    expect(find.text('Maksimal Rp 6.000.000'), findsOneWidget);
+    await tester.enterText(_field('Bayar'), '1500000');
+    await tester.pumpAndSettle();
+    expect(find.text('Lunas'), findsNWidgets(2));
+    expect(find.text('Dibayar 300.000 · sisa 1.000.000'), findsOneWidget);
+    expect(find.text('Rp 4.500.000'), findsOneWidget);
+    await _tapText(tester, 'Simpan');
+    expect(left(), [0, 0, 1000000, 3500000]);
+    expect(cash.balanceFor(kWalletCash), 1500000);
+    expect(assets.totalPayable, 90000);
+
+    // Centang baris terakhir: didahulukan.
+    await _tapText(tester, 'Bayar');
+    await tester.ensureVisible(find.text('B4').last);
+    await tester.pumpAndSettle();
+    await _tapText(tester, 'B4');
+    await tester.enterText(_field('Bayar'), '3600000');
+    await tester.pumpAndSettle();
+    await _tapText(tester, 'Simpan');
+    expect(left(), [0, 0, 900000, 0]);
+
+    // Home: satu baris per pembayaran, tanpa Edit; dihapus = semua kembali.
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await _tapNav(tester, 'Transaksi');
+    expect(find.text('Pelunasan Piutang'), findsNWidgets(2));
+    await _tapText(tester, '+Rp 3.600.000');
+    expect(find.text('B4'), findsOneWidget);
+    expect(find.text('Edit'), findsNothing);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    await tester.drag(find.text('+Rp 3.600.000'), const Offset(-150, 0));
+    await tester.pumpAndSettle();
+    await _tapText(tester, 'Hapus');
+    expect(find.text('Hapus pembayaran ini? Utangnya kembali belum dibayar.'), findsOneWidget);
+    await _tapText(tester, 'Hapus');
+    expect(left(), [0, 0, 1000000, 3500000]);
+
+    // Hapus dari Riwayat juga mengembalikan semua baris.
+    await _tapText(tester, 'Lihat Semua');
+    await tester.drag(find.text('+Rp 1.500.000').last, const Offset(-150, 0));
+    await tester.pumpAndSettle();
+    await _tapText(tester, 'Hapus');
+    await _tapText(tester, 'Hapus');
+    expect(left(), [500000, 700000, 1300000, 3500000]);
+    expect(cash.balanceFor(kWalletCash), 0);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('bayar cicilan acak: sisa, dompet, dan backup selalu cocok', (tester) async {
+    await _boot(tester);
+    final context = tester.element(find.byType(NavigationBar));
+    final assets = context.read<AssetProvider>();
+    final finance = context.read<FinanceProvider>();
+    final wallets = context.read<WalletProvider>();
+    final random = Random(7);
+    for (var round = 0; round < 60; round++) {
+      final direction = DebtDirection.values[round % 2];
+      final sign = direction == DebtDirection.theyOweMe ? 1 : -1;
+      final amounts = [for (var i = 0; i <= random.nextInt(6); i++) 1.0 + random.nextInt(900000)];
+      var debts = await lend(assets, finance, amounts, direction: direction);
+      final total = amounts.fold(0.0, (s, a) => s + a);
+      var paid = 0.0;
+      while (paid < total) {
+        final left = total - paid;
+        final pay = random.nextInt(4) == 0 ? left : 1.0 + random.nextInt(left.toInt());
+        final open = debts.where((d) => !d.isPaid).toList()..shuffle(random);
+        // Kelebihan ditolak tanpa mencatat apa pun.
+        final rows = HiveBoxes.transactions.length;
+        await assets.payDebts(open, left + 1, finance, walletId: kWalletCash, date: nowWib());
+        expect(HiveBoxes.transactions.length, rows);
+        await assets.payDebts(open, pay, finance, walletId: kWalletCash, date: nowWib());
+        paid += pay;
+        expect(debts.fold(0.0, (s, d) => s + d.remaining), total - paid);
+        expect(wallets.balanceFor(kWalletCash), sign * paid);
+        expect(debts.every((d) => d.isPaid == (d.remaining == 0)), isTrue);
+        if (random.nextInt(4) == 0) {
+          await BackupService.importFromJson(BackupService.exportToJson());
+          finance.refresh();
+          assets.refresh();
+          debts = assets.debts;
+        }
+        if (random.nextInt(3) == 0) {
+          final entry = groupTransactions(finance.allTransactions.where((t) => !t.isTransfer).toList()).first;
+          paid -= entry.totalAmount.abs();
+          await assets.deleteEntry(entry, finance);
+          expect(debts.fold(0.0, (s, d) => s + d.remaining), total - paid);
+          expect(wallets.balanceFor(kWalletCash), sign * paid);
+        }
+      }
+      // Menghapus satu utang tidak mengganggu pembayaran utang lain.
+      final gone = debts.first;
+      await assets.deleteDebt(gone.id, finance);
+      expect(wallets.balanceFor(kWalletCash), sign * (total - gone.amount));
+      await assets.deletePersonDebts('Budi', finance);
+      expect(HiveBoxes.transactions.values, isEmpty);
+    }
   });
 }

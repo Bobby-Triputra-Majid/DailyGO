@@ -9,6 +9,7 @@ import '../widgets/form_parts.dart';
 import '../widgets/gradient_stat_card.dart';
 import '../widgets/motion.dart';
 import 'debt_entry_screen.dart';
+import 'debt_payment_screen.dart';
 
 /// All debt records for one person, grouped together instead of showing
 /// as separate bubbles in the Transaksi tab.
@@ -80,6 +81,20 @@ class _DebtPersonScreenState extends State<DebtPersonScreen> {
               title: receivable > 0 ? 'Sisa Piutang' : 'Sisa Utang',
               mainValue: receivable + payable,
             ),
+          if (unpaid.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            PressScale(
+              child: FilledButton.icon(
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => DebtPaymentScreen(personName: personName)),
+                ),
+                style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                icon: const Icon(Icons.payments_outlined, size: 20),
+                label: const Text('Bayar'),
+              ),
+            ),
+          ],
           const SizedBox(height: 16),
           if (unpaid.isNotEmpty) card(unpaid),
           if (paid.isNotEmpty) ...[

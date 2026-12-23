@@ -405,7 +405,17 @@ class CategoryRow extends StatelessWidget {
   final TxType type;
   final ValueChanged<CategoryModel>? onChanged;
 
-  const CategoryRow({super.key, required this.category, required this.type, required this.onChanged});
+  /// Bought on credit. BBM Grab isn't offered then: the Grab tab treats
+  /// those rows as paid from a dompet.
+  final bool onCredit;
+
+  const CategoryRow({
+    super.key,
+    required this.category,
+    required this.type,
+    required this.onChanged,
+    this.onCredit = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -417,7 +427,7 @@ class CategoryRow extends StatelessWidget {
           ? null
           : () async {
               dropFocus(context);
-              final picked = await showCategoryPicker(context, type);
+              final picked = await showCategoryPicker(context, type, exclude: onCredit ? const {'bensin_grab'} : const {});
               if (picked != null) onChanged!(picked);
             },
       child: SizedBox(

@@ -155,6 +155,7 @@ class _DebtEntryScreenState extends State<DebtEntryScreen> {
               CategoryRow(
                 category: _category,
                 type: TxType.expense,
+                onCredit: true,
                 onChanged: (c) => setState(() => _category = c),
               )
             else if (hasRow)

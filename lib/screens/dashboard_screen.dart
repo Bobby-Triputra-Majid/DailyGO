@@ -222,10 +222,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           TransactionTile(
                             entry: e,
                             categoryResolver: provider.categoryById,
-                            onTap: () => Navigator.push(
-                              context,
-                              MaterialPageRoute(builder: (_) => AddTransactionScreen(existing: e.primary)),
-                            ),
+                            onTap: e.isSplitPayment
+                                ? null
+                                : () => Navigator.push(
+                                      context,
+                                      MaterialPageRoute(builder: (_) => AddTransactionScreen(existing: e.primary)),
+                                    ),
                             onDelete: () => _confirmDelete(context, provider, e),
                           ),
                       ],
@@ -253,7 +255,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
           TextButton(
             onPressed: () {
-              context.read<AssetProvider>().deleteTransaction(entry.primary.id, provider);
+              context.read<AssetProvider>().deleteEntry(entry, provider);
               Navigator.pop(ctx, true);
             },
             child: const Text('Hapus', style: TextStyle(color: Colors.red)),

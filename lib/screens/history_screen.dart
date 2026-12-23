@@ -110,7 +110,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                           entry: e,
                           showDate: false,
                           categoryResolver: provider.categoryById,
-                          onTap: () => _openEntry(context, e),
+                          onTap: e.isSplitPayment ? null : () => _openEntry(context, e),
                           onDelete: () => _confirmDelete(context, provider, e),
                         ),
                       ),
@@ -196,17 +196,13 @@ class _HistoryScreenState extends State<HistoryScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Hapus Transaksi'),
-        content: Text(entry.isGroup || entry.isGrabTrip ? 'Hapus semua catatan trip ini?'
+        content: Text((entry.isGroup && !entry.isSplitPayment) || entry.isGrabTrip ? 'Hapus semua catatan trip ini?'
             : context.read<AssetProvider>().deleteQuestion(entry.primary.id)),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
           TextButton(
             onPressed: () {
-              if (entry.isGroup || entry.isGrabTrip) {
-                provider.deleteGroup(entry.groupId!);
-              } else {
-                context.read<AssetProvider>().deleteTransaction(entry.primary.id, provider);
-              }
+              context.read<AssetProvider>().deleteEntry(entry, provider);
               Navigator.pop(ctx, true);
             },
             child: const Text('Hapus', style: TextStyle(color: Colors.red)),

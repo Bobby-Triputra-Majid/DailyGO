@@ -5,6 +5,7 @@ import '../models/debt_model.dart';
 import '../models/transaction_model.dart';
 import '../models/wallet_model.dart';
 import '../utils/date_period.dart';
+import '../utils/grouping.dart';
 import 'finance_provider.dart';
 
 /// Tracks utang/piutang (debt/receivable), kept separate from the
@@ -117,7 +118,8 @@ class AssetProvider extends ChangeNotifier {
   //
   // Two rows sharing a groupId, both in [kWalletKredit]: the usual
   // 'utang_masuk' row (the debt's origin or addition points at it) and an
-  // ordinary expense. No other debt row has a groupId.
+  // ordinary expense. The only other debt rows with a groupId are the
+  // payments of [payDebts], which are never transfers.
 
   TransactionModel? _groupRow(String? groupId, {required bool transfer}) {
     if (groupId == null) return null;
@@ -328,9 +330,30 @@ class AssetProvider extends ChangeNotifier {
     await _changePaid(debt, -amount);
   }
 
+  /// Deletes everything a list row stands for, putting back what it did to
+  /// any debt.
+  Future<void> deleteEntry(DisplayEntry entry, FinanceProvider financeProvider) async {
+    final groupId = entry.groupId;
+    if (groupId != null && debtForPayment(entry.primary.id) != null) {
+      // The list may be filtered, so take every row of the payment.
+      final ids = HiveBoxes.transactions.values.where((t) => t.groupId == groupId).map((t) => t.id).toList();
+      for (final id in ids) {
+        await deleteTransaction(id, financeProvider);
+      }
+    } else if (entry.isGroup || entry.isGrabTrip) {
+      await financeProvider.deleteGroup(groupId!);
+    } else {
+      await deleteTransaction(entry.primary.id, financeProvider);
+    }
+  }
+
   /// What to ask before [deleteTransaction].
   String deleteQuestion(String txId) =>
-      debtForPurchase(txId) != null ? 'Hapus belanja ini? Utangnya ikut berkurang.' : 'Hapus transaksi ini?';
+      debtForPurchase(txId) != null
+          ? 'Hapus belanja ini? Utangnya ikut berkurang.'
+          : debtForPayment(txId) != null
+              ? 'Hapus pembayaran ini? Utangnya kembali belum dibayar.'
+              : 'Hapus transaksi ini?';
 
   Future<void> _deletePurchase(String txId, DebtModel debt, FinanceProvider financeProvider) async {
     final expense = HiveBoxes.transactions.get(txId)!;
@@ -398,8 +421,11 @@ class AssetProvider extends ChangeNotifier {
   /// Removes every wallet transaction booked for [debt]: its creation, each
   /// "Tambah Utang", and each payment.
   Future<void> _deleteDebtTransactions(DebtModel debt, FinanceProvider financeProvider) async {
+    // One by one: the rest of a [payDebts] payment belongs to other debts.
+    for (final id in debt.settlementTransactionIds) {
+      await financeProvider.deleteTransaction(id);
+    }
     final ids = [
-      ...debt.settlementTransactionIds,
       ?debt.originTransactionId,
       for (final a in debt.additions) ?a.transactionId,
     ];
@@ -503,31 +529,84 @@ class AssetProvider extends ChangeNotifier {
   Future<void> payDebt(DebtModel debt, double amount, FinanceProvider financeProvider, {String walletId = kWalletCash}) async {
     if (debt.isPaid || amount <= 0) return;
     final payment = amount > debt.remaining ? debt.remaining : amount;
-    final isFullPayment = payment >= debt.remaining;
-    final paidAt = nowWib();
+    final kind = payment >= debt.remaining ? 'Pelunasan' : 'Pembayaran sebagian';
+    await _bookPayment(debt, payment, financeProvider,
+        walletId: walletId, date: nowWib(), note: _paymentNote(kind, debt));
+    _sortedDebtsCache = null;
+    notifyListeners();
+  }
 
+  /// How [amount] is spread over [debts]: each is paid off in the order
+  /// given until the money runs out.
+  static List<double> splitPayment(List<DebtModel> debts, double amount) {
+    var left = amount;
+    return [
+      for (final d in debts)
+        () {
+          final part = left <= 0 ? 0.0 : (left < d.remaining ? left : d.remaining);
+          left -= part;
+          return part;
+        }(),
+    ];
+  }
+
+  /// One payment covering several of one person's debts, all in the same
+  /// direction, see [splitPayment]. Every debt gets its own row, tied
+  /// together by a groupId so they read as a single payment. Does nothing
+  /// when [amount] is more than what's owed.
+  Future<void> payDebts(
+    List<DebtModel> debts,
+    double amount,
+    FinanceProvider financeProvider, {
+    required String walletId,
+    required DateTime date,
+  }) async {
+    final total = debts.fold(0.0, (s, d) => s + d.remaining);
+    if (amount <= 0 || amount > total || debts.any((d) => d.direction != debts.first.direction)) return;
+    final split = splitPayment(debts, amount);
+    final note = _paymentNote(amount == total ? 'Pelunasan' : 'Cicilan', debts.first);
+    final groupId = split.where((p) => p > 0).length > 1 ? financeProvider.generateId() : null;
+    for (final (i, d) in debts.indexed) {
+      if (split[i] <= 0) continue;
+      await _bookPayment(d, split[i], financeProvider, walletId: walletId, date: date, note: note, groupId: groupId);
+    }
+    _sortedDebtsCache = null;
+    notifyListeners();
+  }
+
+  String _paymentNote(String kind, DebtModel debt) =>
+      '$kind ${debt.direction == DebtDirection.theyOweMe ? 'dari' : 'ke'} ${debt.personName}';
+
+  Future<void> _bookPayment(
+    DebtModel debt,
+    double payment,
+    FinanceProvider financeProvider, {
+    required String walletId,
+    required DateTime date,
+    required String note,
+    String? groupId,
+  }) async {
+    final isReceivable = debt.direction == DebtDirection.theyOweMe;
+    final settles = payment >= debt.remaining;
     final tx = TransactionModel(
       id: financeProvider.generateId(),
-      type: debt.direction == DebtDirection.theyOweMe ? TxType.income : TxType.expense,
+      type: isReceivable ? TxType.income : TxType.expense,
       amount: payment,
-      categoryId: debt.direction == DebtDirection.theyOweMe ? 'piutang_lunas' : 'bayar_utang',
-      date: paidAt,
-      note: debt.direction == DebtDirection.theyOweMe
-          ? (isFullPayment ? 'Pelunasan dari ${debt.personName}' : 'Pembayaran sebagian dari ${debt.personName}')
-          : (isFullPayment ? 'Pelunasan ke ${debt.personName}' : 'Pembayaran sebagian ke ${debt.personName}'),
+      categoryId: isReceivable ? 'piutang_lunas' : 'bayar_utang',
+      date: date,
+      note: note,
+      groupId: groupId,
       walletId: walletId,
     );
     await financeProvider.addTransaction(tx);
 
-    debt.paidAmount += payment;
+    debt.paidAmount = settles ? debt.amount : debt.paidAmount + payment;
     debt.settlementTransactionIds = [...debt.settlementTransactionIds, tx.id];
-    if (isFullPayment) {
+    if (settles) {
       debt.isPaid = true;
-      debt.paidDate = paidAt;
+      debt.paidDate = date;
     }
     await HiveBoxes.debts.put(debt.id, debt);
-    _sortedDebtsCache = null;
-    notifyListeners();
   }
 }
 

@@ -54,6 +54,9 @@ class DisplayEntry {
   /// row must be edited/deleted as the whole trip.
   bool get isGrabTrip => groupId != null && groupLabel == 'Trip Grab';
 
+  /// One payment spread over several debts (see AssetProvider.payDebts).
+  bool get isSplitPayment => isGroup && const {'piutang_lunas', 'bayar_utang'}.contains(primary.categoryId);
+
   /// Name shown for a grouped row, null when it isn't one. 'Trip Grab' is
   /// only the stored tag shared by every Grab row, never shown as is.
   String? get groupTitle {

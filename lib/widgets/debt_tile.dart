@@ -15,6 +15,14 @@ import '../widgets/entry_list.dart';
 import '../widgets/form_parts.dart';
 import '../widgets/wallet_dropdown.dart';
 
+/// The note, or without one which day it's from.
+String debtTitle(DebtModel? debt) {
+  if (debt == null) return 'Utang';
+  final note = debt.note;
+  if (note != null && note.isNotEmpty) return note;
+  return '${debt.direction == DebtDirection.theyOweMe ? 'Piutang' : 'Utang'} ${formatShortDate(debt.date)}';
+}
+
 /// One row for a single debt record (used in the per-person detail list).
 class DebtTile extends StatelessWidget {
   final DebtModel debt;
@@ -47,7 +55,7 @@ class DebtTile extends StatelessWidget {
       onTap: onTap,
       icon: debt.isPaid ? Icons.check : (isReceivable ? Icons.call_received : Icons.call_made),
       color: debt.isPaid ? settled : color,
-      title: hasNote ? debt.note! : '${isReceivable ? 'Piutang' : 'Utang'} ${formatShortDate(debt.date)}',
+      title: debtTitle(debt),
       subtitle: subtitle,
       trailing: Text(
         formatRupiah(debt.isPaid ? debt.amount : debt.remaining),
@@ -278,6 +286,7 @@ void _showAddToDebtDialog(BuildContext context, AssetProvider assetProvider, Fin
                 CategoryRow(
                   category: category,
                   type: TxType.expense,
+                  onCredit: true,
                   onChanged: (c) => setState(() => category = c),
                 )
               else ...[

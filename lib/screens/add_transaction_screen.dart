@@ -170,6 +170,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
               CategoryRow(
                 category: _category,
                 type: _type,
+                onCredit: isPurchase,
                 onChanged: isPayment ? null : (c) => setState(() => _category = c),
               ),
             if (!isPurchase)
