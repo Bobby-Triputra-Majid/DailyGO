@@ -175,7 +175,10 @@ void main() {
     await tester.pumpAndSettle();
     await _tapText(tester, 'Tambah Utang');
     await tester.enterText(_field('Jumlah tambahan'), '25000');
-    await tester.tap(find.byType(Switch));
+    await tester.pump();
+    await _tapText(tester, 'Beli Barang');
+    await _tapText(tester, 'Kategori');
+    await _tapText(tester, 'Makan');
     await tester.pumpAndSettle();
     await _tapText(tester, 'Tambah');
     expect(HiveBoxes.debts.values.single.amount, 175000);
@@ -502,6 +505,82 @@ void main() {
     expect(tester.getTopLeft(find.text('Sudah')).dy, greaterThan(tester.getTopLeft(find.text('Belum')).dy));
     await _tapText(tester, 'Lunas (1)');
     expect(find.text('Sudah'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('beli barang pakai utang: jadi pengeluaran, dompet tetap', (tester) async {
+    await _boot(tester);
+    final context = tester.element(find.byType(NavigationBar));
+    final assets = context.read<AssetProvider>();
+    final finance = context.read<FinanceProvider>();
+    final wallets = context.read<WalletProvider>();
+    Finder field(String label) => find.byKey(ValueKey(label));
+    double spent() => finance
+        .cashFlow(PeriodUtils.rangeFor(PeriodType.month, nowWib()))
+        .expense
+        .fold(0.0, (s, e) => s + e.$2);
+    void check(double owed, double expense, {double cash = 0}) {
+      expect((assets.totalPayable, spent()), (owed, expense));
+      expect((finance.allTimeBalance, wallets.balanceFor(kWalletCash)), (cash, cash));
+      expect(wallets.totalAcrossWallets, cash);
+    }
+
+    await _tapNav(tester, 'Utang');
+    await tester.tap(find.byType(FloatingActionButton));
+    await tester.pumpAndSettle();
+    await _tapText(tester, 'Beli Barang');
+    await tester.enterText(field('Jumlah'), '30000');
+    await tester.enterText(field('Nama Orang'), 'Spaylater');
+    await tester.pumpAndSettle();
+    expect(find.text('Pilih kategori'), findsOneWidget);
+    await _tapText(tester, 'Kategori');
+    await _tapText(tester, 'Makan');
+    await _tapText(tester, 'Simpan');
+    check(30000, 30000);
+
+    // Tambahan ikut pilihan terakhir, lalu ikut tersimpan di backup.
+    final debt = assets.debts.single;
+    expect(assets.lastPurchaseCategory('spaylater'), 'makan');
+    await assets.addToDebt(debt, 12000, finance, walletId: null, note: 'Adaptor', purchaseCategoryId: 'pulsa');
+    check(42000, 42000);
+    await BackupService.importFromJson(BackupService.exportToJson());
+    finance.refresh();
+    assets.refresh();
+    check(42000, 42000);
+
+    // Diedit dan dihapus dari daftar transaksi: utangnya ikut.
+    TransactionModel row(String category) => finance.allTransactions.singleWhere((t) => t.categoryId == category);
+    final extra = row('pulsa')..amount = 10000;
+    await assets.updateTransaction(extra, 12000, finance);
+    check(40000, 40000);
+    expect(assets.debts.single.additions.single.amount, 10000);
+    await assets.deleteTransaction(extra.id, finance);
+    check(30000, 30000);
+
+    // Form transaksi biasa tidak boleh memindahkannya ke Cash.
+    await tester.pumpAndSettle();
+    await _tapNav(tester, 'Transaksi');
+    await _tapText(tester, 'Makan');
+    await _tapText(tester, 'Edit');
+    expect(find.text('Dompet'), findsNothing);
+    await tester.enterText(field('Jumlah'), '25000');
+    await tester.pumpAndSettle();
+    await _tapText(tester, 'Simpan');
+    check(25000, 25000);
+
+    // Pinjam uang <-> beli barang.
+    final d = assets.debts.single..walletId = kWalletCash;
+    await assets.updateDebt(d, finance);
+    check(25000, 0, cash: 25000);
+    await assets.updateDebt(d, finance, purchaseCategoryId: 'makan');
+    check(25000, 25000);
+
+    // Bayar: baru sekarang uangnya keluar, pengeluaran tidak dobel.
+    await assets.payDebt(d, 5000, finance);
+    check(20000, 25000, cash: -5000);
+    await assets.deleteDebt(d.id, finance);
+    check(0, 0);
+    expect(HiveBoxes.transactions.values, isEmpty);
     expect(tester.takeException(), isNull);
   });
 }

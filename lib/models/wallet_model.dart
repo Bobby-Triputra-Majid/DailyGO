@@ -13,6 +13,11 @@ const String kWalletBank = 'bank';
 const String kWalletLogam = 'koin_logam';
 const String kWalletGopek = 'koin_gopek';
 
+/// Not a real dompet: goods bought on credit (Spaylater) never pass through
+/// one. The money "borrowed" and the same amount spent are both booked here,
+/// so it always sums to zero and every dompet stays untouched.
+const String kWalletKredit = 'kredit';
+
 /// Where money physically or virtually sits — Cash in hand, Grab's
 /// not-yet-withdrawn ledger, a bank account, etc. A wallet's balance is
 /// never stored directly; it's always derived by summing every

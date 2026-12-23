@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../models/category_model.dart';
 import '../models/debt_model.dart';
 import '../models/wallet_model.dart';
 import '../providers/asset_provider.dart';
@@ -35,11 +36,29 @@ class _DebtEntryScreenState extends State<DebtEntryScreen> {
   late DateTime _date = widget.existing?.date ?? nowWib();
   late String _walletId = widget.existing?.walletId ?? kWalletCash;
 
+  /// Bought something on credit instead of borrowing money.
+  bool _isPurchase = false;
+  CategoryModel? _category;
+
   bool get _isEdit => widget.existing != null;
+
+  /// Same choice as the last utang to this person.
+  void _suggestFor(String name) {
+    final id = context.read<AssetProvider>().lastPurchaseCategory(name);
+    _isPurchase = id != null;
+    if (id != null) _category = context.read<FinanceProvider>().categoryById(id);
+  }
 
   @override
   void initState() {
     super.initState();
+    if (_isEdit) {
+      final purchase = context.read<AssetProvider>().purchaseOf(widget.existing!.originTransactionId);
+      _isPurchase = purchase != null;
+      if (purchase != null) _category = context.read<FinanceProvider>().categoryById(purchase.categoryId);
+    } else if (widget.initialName != null) {
+      _suggestFor(widget.initialName!);
+    }
     for (final c in [_nameCtrl, _amountCtrl]) {
       c.addListener(() => setState(() {}));
     }
@@ -60,6 +79,11 @@ class _DebtEntryScreenState extends State<DebtEntryScreen> {
     final knownNames =
         (!_isEdit && widget.initialName == null) ? context.watch<AssetProvider>().knownPersonNames : const <String>[];
     final isPiutang = _direction == DebtDirection.theyOweMe;
+    // An old debt recorded before dompet tracking has no wallet
+    // transaction to move, so picking a dompet here would do nothing.
+    final hasRow = !_isEdit || widget.existing!.originTransactionId != null;
+    final buying = _isPurchase && !isPiutang && hasRow;
+    final directionLocked = paid > 0 || (_isEdit && context.read<AssetProvider>().hasPurchase(widget.existing!));
 
     return FormPage(
       title: _isEdit ? 'Edit' : (isPiutang ? 'Piutang' : 'Utang'),
@@ -76,7 +100,7 @@ class _DebtEntryScreenState extends State<DebtEntryScreen> {
                 ? 'Minimal ${formatRupiah(paid)} (sudah dibayar)'
                 : _nameCtrl.text.trim().isEmpty
                     ? 'Isi nama orang'
-                    : null,
+                    : (buying && _category == null ? 'Pilih kategori' : null),
         onSave: _save,
       ),
       children: [
@@ -84,11 +108,26 @@ class _DebtEntryScreenState extends State<DebtEntryScreen> {
           options: const {DebtDirection.iOweThem: 'Utang', DebtDirection.theyOweMe: 'Piutang'},
           value: _direction,
           // Payments already booked only make sense in the original direction.
-          onChanged: paid > 0 ? null : (v) => setState(() => _direction = v),
+          onChanged: directionLocked ? null : (v) => setState(() => _direction = v),
+        ),
+        Reveal(
+          open: !isPiutang && hasRow,
+          child: () => Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: PillToggle<bool>(
+              options: const {false: 'Pinjam Uang', true: 'Beli Barang'},
+              value: _isPurchase,
+              onChanged: (v) => setState(() => _isPurchase = v),
+            ),
+          ),
         ),
         const SizedBox(height: 12),
         // Lending takes money out of the dompet, borrowing brings it in.
-        AmountHero(label: 'Jumlah', color: isPiutang ? Colors.red : Colors.green, controller: _amountCtrl),
+        AmountHero(
+          label: 'Jumlah',
+          color: isPiutang || buying ? Colors.red : Colors.green,
+          controller: _amountCtrl,
+        ),
         FormCard(
           children: [
             FormTextField(
@@ -105,13 +144,20 @@ class _DebtEntryScreenState extends State<DebtEntryScreen> {
                       label: Text(name),
                       visualDensity: VisualDensity.compact,
                       shape: const StadiumBorder(),
-                      onPressed: () => _nameCtrl.text = name,
+                      onPressed: () {
+                        _nameCtrl.text = name;
+                        setState(() => _suggestFor(name));
+                      },
                     ),
                 ],
               ),
-            // An old debt recorded before dompet tracking has no wallet
-            // transaction to move, so picking a dompet here would do nothing.
-            if (!_isEdit || widget.existing!.originTransactionId != null)
+            if (buying)
+              CategoryRow(
+                category: _category,
+                type: TxType.expense,
+                onChanged: (c) => setState(() => _category = c),
+              )
+            else if (hasRow)
               WalletRow(
                 label: isPiutang ? 'Dari dompet' : 'Masuk dompet',
                 wallets: context.watch<WalletProvider>().wallets,
@@ -128,6 +174,7 @@ class _DebtEntryScreenState extends State<DebtEntryScreen> {
   Future<void> _save() async {
     final provider = context.read<AssetProvider>();
     final financeProvider = context.read<FinanceProvider>();
+    final purchaseCategoryId = _isPurchase && _direction == DebtDirection.iOweThem ? _category?.id : null;
     if (_isEdit) {
       final debt = widget.existing!;
       final newAmount = parseFormattedAmount(_amountCtrl.text);
@@ -135,7 +182,7 @@ class _DebtEntryScreenState extends State<DebtEntryScreen> {
       // Only a debt with a wallet row can have its dompet corrected.
       var syncWallet = false;
       if (amountDelta != 0 && debt.originTransactionId != null) {
-        final choice = await _askAmountChangeKind(debt.amount, newAmount);
+        final choice = await _askAmountChangeKind(debt.amount, newAmount, purchaseCategoryId != null);
         if (choice == null) return; // dialog dismissed — don't save
         syncWallet = choice;
       }
@@ -145,7 +192,7 @@ class _DebtEntryScreenState extends State<DebtEntryScreen> {
       debt.date = _date;
       debt.note = _noteCtrl.text.trim().isEmpty ? null : _noteCtrl.text.trim();
       debt.walletId = _walletId;
-      await provider.updateDebt(debt, financeProvider, walletAmountDelta: syncWallet ? amountDelta : 0);
+      await provider.updateDebt(debt, financeProvider, walletAmountDelta: syncWallet ? amountDelta : 0, purchaseCategoryId: purchaseCategoryId);
     } else {
       await provider.addDebt(
         personName: _nameCtrl.text.trim(),
@@ -155,6 +202,7 @@ class _DebtEntryScreenState extends State<DebtEntryScreen> {
         walletId: _walletId,
         financeProvider: financeProvider,
         note: _noteCtrl.text.trim().isEmpty ? null : _noteCtrl.text.trim(),
+        purchaseCategoryId: purchaseCategoryId,
       );
     }
     if (mounted) Navigator.pop(context);
@@ -164,7 +212,7 @@ class _DebtEntryScreenState extends State<DebtEntryScreen> {
   /// typo, so the dompet should follow the correction; false = only the
   /// record changes (interest, an extra charge, ...), no money moved.
   /// Null when dismissed.
-  Future<bool?> _askAmountChangeKind(double oldAmount, double newAmount) {
+  Future<bool?> _askAmountChangeKind(double oldAmount, double newAmount, bool buying) {
     final isReceivable = _direction == DebtDirection.theyOweMe;
     final diff = (newAmount - oldAmount).abs();
     // Piutang: lending less than recorded puts money back in the dompet.
@@ -182,12 +230,18 @@ class _DebtEntryScreenState extends State<DebtEntryScreen> {
             children: [
               FilledButton(
                 onPressed: () => Navigator.pop(ctx, true),
-                child: Text('Sesuaikan dompet\n($walletEffect)', textAlign: TextAlign.center),
+                child: Text(
+                  buying ? 'Harga belanja salah\n(Pengeluaran ikut berubah)' : 'Sesuaikan dompet\n($walletEffect)',
+                  textAlign: TextAlign.center,
+                ),
               ),
               const SizedBox(height: 8),
               OutlinedButton(
                 onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('Ubah catatan saja\n(Saldo dompet tetap)', textAlign: TextAlign.center),
+                child: Text(
+                  'Ubah catatan saja\n(${buying ? 'Pengeluaran' : 'Saldo dompet'} tetap)',
+                  textAlign: TextAlign.center,
+                ),
               ),
               TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
             ],

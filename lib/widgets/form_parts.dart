@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'category_picker_sheet.dart';
+import '../utils/icon_catalog.dart';
+import '../models/category_model.dart';
 import '../models/wallet_model.dart';
 import '../utils/currency_formatter.dart';
 import '../utils/date_period.dart';
@@ -394,6 +397,59 @@ class StepperRow extends StatelessWidget {
           ),
         ],
       );
+}
+
+/// Picks a category of [type]; locked when [onChanged] is null.
+class CategoryRow extends StatelessWidget {
+  final CategoryModel? category;
+  final TxType type;
+  final ValueChanged<CategoryModel>? onChanged;
+
+  const CategoryRow({super.key, required this.category, required this.type, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final category = this.category;
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: onChanged == null
+          ? null
+          : () async {
+              dropFocus(context);
+              final picked = await showCategoryPicker(context, type);
+              if (picked != null) onChanged!(picked);
+            },
+      child: SizedBox(
+        height: 48,
+        child: Row(
+          children: [
+            const Text('Kategori', style: TextStyle(fontSize: 15)),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  if (category != null) ...[
+                    Icon(iconFromCodePoint(category.iconCodePoint), size: 18, color: Color(category.colorValue)),
+                    const SizedBox(width: 8),
+                  ],
+                  Flexible(
+                    child: Text(
+                      category?.name ?? 'Pilih',
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 15, color: category == null ? scheme.outline : null),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Icon(Icons.chevron_right, size: 22, color: scheme.onSurfaceVariant),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 /// Label on the left, dompet picker on the right.

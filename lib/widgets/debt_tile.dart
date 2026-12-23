@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../models/category_model.dart';
 import '../models/debt_model.dart';
 import '../models/wallet_model.dart';
 import '../providers/asset_provider.dart';
@@ -11,6 +12,7 @@ import '../utils/currency_formatter.dart';
 import '../utils/date_period.dart';
 import '../widgets/amount_field.dart';
 import '../widgets/entry_list.dart';
+import '../widgets/form_parts.dart';
 import '../widgets/wallet_dropdown.dart';
 
 /// One row for a single debt record (used in the per-person detail list).
@@ -117,7 +119,7 @@ void showDebtActions(BuildContext context, AssetProvider assetProvider, FinanceP
                       ListTile(
                         dense: true,
                         title: Text(a.note ?? 'Tambah utang'),
-                        subtitle: Text('${formatShortDate(a.date)}${a.transactionId == null ? ' • tidak masuk dompet' : ''}'),
+                        subtitle: Text('${formatShortDate(a.date)}${a.transactionId == null ? ' • tidak masuk dompet' : (assetProvider.purchaseOf(a.transactionId) != null ? ' • belanja' : '')}'),
                         trailing: Text('+${formatRupiah(a.amount)}'),
                       ),
                   ],
@@ -233,14 +235,16 @@ void _showPartialPaymentDialog(BuildContext context, AssetProvider assetProvider
 }
 
 /// Asks how much to add onto an existing utang and which dompet the money
-/// lands in. The switch covers credit purchases (e.g. Spaylater), where
-/// the utang grows but no money is received.
+/// lands in — or, for a credit purchase (e.g. Spaylater), which category
+/// was bought.
 void _showAddToDebtDialog(BuildContext context, AssetProvider assetProvider, FinanceProvider financeProvider, DebtModel debt) {
   final wallets = context.read<WalletProvider>().wallets;
   var walletId = wallets.any((w) => w.id == debt.walletId)
       ? debt.walletId!
       : (wallets.isNotEmpty ? wallets.first.id : kWalletCash);
-  var intoWallet = true;
+  final lastCategory = assetProvider.lastPurchaseCategory(debt.personName);
+  var buying = lastCategory != null;
+  var category = lastCategory == null ? null : financeProvider.categoryById(lastCategory);
   final amountCtrl = TextEditingController();
   final noteCtrl = TextEditingController();
   showDialog(
@@ -264,14 +268,20 @@ void _showAddToDebtDialog(BuildContext context, AssetProvider assetProvider, Fin
                 decoration: const InputDecoration(labelText: 'Catatan'),
               ),
               const SizedBox(height: 4),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Masuk dompet'),
-                value: intoWallet,
-                onChanged: (v) => setState(() => intoWallet = v),
+              const SizedBox(height: 8),
+              PillToggle<bool>(
+                options: const {false: 'Pinjam Uang', true: 'Beli Barang'},
+                value: buying,
+                onChanged: (v) => setState(() => buying = v),
               ),
-              if (intoWallet) ...[
-                const SizedBox(height: 8),
+              if (buying)
+                CategoryRow(
+                  category: category,
+                  type: TxType.expense,
+                  onChanged: (c) => setState(() => category = c),
+                )
+              else ...[
+                const SizedBox(height: 12),
                 WalletDropdown(
                   wallets: wallets,
                   value: walletId,
@@ -292,14 +302,15 @@ void _showAddToDebtDialog(BuildContext context, AssetProvider assetProvider, Fin
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
             FilledButton(
-              onPressed: entered <= 0
+              onPressed: entered <= 0 || (buying && category == null)
                   ? null
                   : () {
                       assetProvider.addToDebt(
                         debt,
                         entered,
                         financeProvider,
-                        walletId: intoWallet ? walletId : null,
+                        walletId: buying ? null : walletId,
+                        purchaseCategoryId: buying ? category!.id : null,
                         note: noteCtrl.text,
                       );
                       Navigator.pop(ctx);

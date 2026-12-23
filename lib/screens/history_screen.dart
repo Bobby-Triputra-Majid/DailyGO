@@ -196,7 +196,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Hapus Transaksi'),
-        content: Text(entry.isGroup || entry.isGrabTrip ? 'Hapus semua catatan trip ini?' : 'Hapus transaksi ini?'),
+        content: Text(entry.isGroup || entry.isGrabTrip ? 'Hapus semua catatan trip ini?'
+            : context.read<AssetProvider>().deleteQuestion(entry.primary.id)),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
           TextButton(

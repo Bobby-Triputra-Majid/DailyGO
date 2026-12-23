@@ -113,6 +113,82 @@ class AssetProvider extends ChangeNotifier {
     }
   }
 
+  // ---- Goods bought on credit ----
+  //
+  // Two rows sharing a groupId, both in [kWalletKredit]: the usual
+  // 'utang_masuk' row (the debt's origin or addition points at it) and an
+  // ordinary expense. No other debt row has a groupId.
+
+  TransactionModel? _groupRow(String? groupId, {required bool transfer}) {
+    if (groupId == null) return null;
+    for (final t in HiveBoxes.transactions.values) {
+      if (t.groupId == groupId && t.isTransfer == transfer) return t;
+    }
+    return null;
+  }
+
+  /// The expense booked together with utang row [txId]; null when that was
+  /// money borrowed.
+  TransactionModel? purchaseOf(String? txId) =>
+      _groupRow(txId == null ? null : HiveBoxes.transactions.get(txId)?.groupId, transfer: false);
+
+  bool hasPurchase(DebtModel debt) =>
+      purchaseOf(debt.originTransactionId) != null || debt.additions.any((a) => purchaseOf(a.transactionId) != null);
+
+  /// The debt that expense [txId] was bought on, or null.
+  DebtModel? debtForPurchase(String txId) {
+    final row = _groupRow(HiveBoxes.transactions.get(txId)?.groupId, transfer: true);
+    if (row == null || row.categoryId != 'utang_masuk') return null;
+    for (final d in HiveBoxes.debts.values) {
+      if (d.originTransactionId == row.id || d.additions.any((a) => a.transactionId == row.id)) return d;
+    }
+    return null;
+  }
+
+  /// Category of the latest thing bought from [personName], to suggest it
+  /// again; null when the latest utang was money.
+  String? lastPurchaseCategory(String personName) {
+    for (final d in debtsForPerson(personName)) {
+      if (d.direction != DebtDirection.iOweThem) continue;
+      for (final id in [...d.additions.reversed.map((a) => a.transactionId), d.originTransactionId]) {
+        if (id != null) return purchaseOf(id)?.categoryId;
+      }
+    }
+    return null;
+  }
+
+  /// Makes utang row [row] a purchase in [categoryId], or updates the one it
+  /// already is.
+  Future<void> _syncPurchase(
+    TransactionModel row,
+    String categoryId,
+    String? note,
+    FinanceProvider financeProvider,
+  ) async {
+    row
+      ..groupId ??= financeProvider.generateId()
+      ..walletId = kWalletKredit;
+    await financeProvider.updateTransaction(row);
+    final expense = _groupRow(row.groupId, transfer: false) ??
+        TransactionModel(
+          id: financeProvider.generateId(),
+          type: TxType.expense,
+          amount: 0,
+          categoryId: categoryId,
+          date: row.date,
+          groupId: row.groupId,
+          walletId: kWalletKredit,
+        );
+    expense
+      ..amount = row.amount
+      ..categoryId = categoryId
+      ..date = row.date
+      ..note = note;
+    await financeProvider.updateTransaction(expense);
+  }
+
+  /// [purchaseCategoryId] is for something bought on credit: it's booked as
+  /// an expense right away and no dompet moves ([walletId] is ignored).
   Future<DebtModel> addDebt({
     required String personName,
     required double amount,
@@ -121,6 +197,7 @@ class AssetProvider extends ChangeNotifier {
     required String walletId,
     required FinanceProvider financeProvider,
     String? note,
+    String? purchaseCategoryId,
   }) async {
     final debt = DebtModel(
       id: _generateId(),
@@ -132,6 +209,11 @@ class AssetProvider extends ChangeNotifier {
       walletId: walletId,
     );
     await _syncOriginTransaction(debt, financeProvider);
+    if (purchaseCategoryId != null) {
+      debt.walletId = null;
+      await _syncPurchase(
+          HiveBoxes.transactions.get(debt.originTransactionId)!, purchaseCategoryId, note, financeProvider);
+    }
     await HiveBoxes.debts.put(debt.id, debt);
     _sortedDebtsCache = null;
     notifyListeners();
@@ -155,7 +237,16 @@ class AssetProvider extends ChangeNotifier {
   ///
   /// A legacy debt with no origin row stays without one (previously an
   /// edit booked its full amount into Cash as if it were just borrowed).
-  Future<void> updateDebt(DebtModel debt, FinanceProvider financeProvider, {double walletAmountDelta = 0}) async {
+  ///
+  /// [purchaseCategoryId] says whether the debt's first row is something
+  /// bought on credit; leaving it null makes it money borrowed into
+  /// [DebtModel.walletId].
+  Future<void> updateDebt(
+    DebtModel debt,
+    FinanceProvider financeProvider, {
+    double walletAmountDelta = 0,
+    String? purchaseCategoryId,
+  }) async {
     final isReceivable = debt.direction == DebtDirection.theyOweMe;
     var delta = walletAmountDelta;
     final origin = debt.originTransactionId == null ? null : HiveBoxes.transactions.get(debt.originTransactionId);
@@ -174,7 +265,15 @@ class AssetProvider extends ChangeNotifier {
         origin.amount = target < 0 ? 0 : target;
         delta = target < 0 ? target : 0;
       }
-      await financeProvider.updateTransaction(origin);
+      if (purchaseCategoryId != null) {
+        debt.walletId = null;
+        await _syncPurchase(origin, purchaseCategoryId, debt.note, financeProvider);
+      } else {
+        final purchase = purchaseOf(origin.id);
+        origin.groupId = null;
+        await financeProvider.updateTransaction(origin);
+        if (purchase != null) await financeProvider.deleteTransaction(purchase.id);
+      }
     }
     for (final a in debt.additions) {
       final tx = a.transactionId == null ? null : HiveBoxes.transactions.get(a.transactionId);
@@ -189,6 +288,8 @@ class AssetProvider extends ChangeNotifier {
         delta = target < 0 ? target : 0;
       }
       await financeProvider.updateTransaction(tx);
+      final purchase = purchaseOf(tx.id);
+      if (purchase != null) await _syncPurchase(tx, purchase.categoryId, a.note, financeProvider);
     }
     // Editing the amount can settle a partly-paid debt, or reopen a paid one.
     _refreshPaidStatus(debt);
@@ -214,8 +315,11 @@ class AssetProvider extends ChangeNotifier {
   }
 
   /// Deletes a transaction from a transaction list. If it was a payment
-  /// toward a debt, that amount becomes owed again.
+  /// toward a debt, that amount becomes owed again; if it was bought on
+  /// credit, it's no longer owed.
   Future<void> deleteTransaction(String txId, FinanceProvider financeProvider) async {
+    final boughtOn = debtForPurchase(txId);
+    if (boughtOn != null) return _deletePurchase(txId, boughtOn, financeProvider);
     final debt = debtForPayment(txId);
     final amount = HiveBoxes.transactions.get(txId)?.amount ?? 0;
     await financeProvider.deleteTransaction(txId);
@@ -224,10 +328,54 @@ class AssetProvider extends ChangeNotifier {
     await _changePaid(debt, -amount);
   }
 
+  /// What to ask before [deleteTransaction].
+  String deleteQuestion(String txId) =>
+      debtForPurchase(txId) != null ? 'Hapus belanja ini? Utangnya ikut berkurang.' : 'Hapus transaksi ini?';
+
+  Future<void> _deletePurchase(String txId, DebtModel debt, FinanceProvider financeProvider) async {
+    final expense = HiveBoxes.transactions.get(txId)!;
+    final row = _groupRow(expense.groupId, transfer: true)!;
+    await financeProvider.deleteGroup(expense.groupId!);
+    if (debt.originTransactionId == row.id) {
+      debt.originTransactionId = null;
+    } else {
+      debt.additions = debt.additions.where((a) => a.transactionId != row.id).toList();
+    }
+    final left = debt.amount - expense.amount;
+    debt.amount = left < debt.paidAmount ? debt.paidAmount : left;
+    if (debt.amount <= 0) {
+      await deleteDebt(debt.id, financeProvider);
+    } else {
+      await _changePaid(debt, 0);
+    }
+  }
+
   /// Saves an edited transaction whose amount used to be [oldAmount]. If
-  /// it's a payment toward a debt, what's still owed follows the change.
+  /// it's a payment toward a debt, or was bought on one, what's still owed
+  /// follows the change.
   Future<void> updateTransaction(TransactionModel tx, double oldAmount, FinanceProvider financeProvider) async {
     await financeProvider.updateTransaction(tx);
+    final boughtOn = debtForPurchase(tx.id);
+    if (boughtOn != null) {
+      final row = _groupRow(tx.groupId, transfer: true)!
+        ..amount = tx.amount
+        ..date = tx.date;
+      await financeProvider.updateTransaction(row);
+      boughtOn.amount += tx.amount - oldAmount;
+      if (boughtOn.originTransactionId == row.id) {
+        boughtOn
+          ..date = tx.date
+          ..note = tx.note;
+      } else {
+        boughtOn.additions = [
+          for (final a in boughtOn.additions)
+            a.transactionId == row.id
+                ? DebtAddition(amount: tx.amount, date: tx.date, note: tx.note, transactionId: row.id)
+                : a,
+        ];
+      }
+      return _changePaid(boughtOn, 0);
+    }
     final debt = debtForPayment(tx.id);
     if (debt != null) await _changePaid(debt, tx.amount - oldAmount);
   }
@@ -256,7 +404,9 @@ class AssetProvider extends ChangeNotifier {
       for (final a in debt.additions) ?a.transactionId,
     ];
     for (final id in ids) {
-      await financeProvider.deleteTransaction(id);
+      // Takes the expense along when it was bought on credit.
+      final groupId = HiveBoxes.transactions.get(id)?.groupId;
+      await (groupId == null ? financeProvider.deleteTransaction(id) : financeProvider.deleteGroup(groupId));
     }
   }
 
@@ -290,21 +440,23 @@ class AssetProvider extends ChangeNotifier {
   /// "Tambah Utang" — grows an existing utang instead of creating a new
   /// record. The borrowed money lands in [walletId], booked as its own
   /// transfer-tagged row like the one made at creation. Pass a null
-  /// [walletId] when no money was received (e.g. goods bought on
-  /// Spaylater): then only the utang grows and no dompet moves.
+  /// [walletId] when no money was received: then only the utang grows and
+  /// no dompet moves. Goods bought on credit have a [purchaseCategoryId]
+  /// instead, see [addDebt].
   Future<void> addToDebt(
     DebtModel debt,
     double amount,
     FinanceProvider financeProvider, {
     required String? walletId,
     String? note,
+    String? purchaseCategoryId,
   }) async {
     if (debt.isPaid || amount <= 0) return;
     final trimmed = note?.trim();
     final cleanNote = (trimmed == null || trimmed.isEmpty) ? null : trimmed;
     final date = nowWib();
     String? transactionId;
-    if (walletId != null) {
+    if (walletId != null || purchaseCategoryId != null) {
       final isReceivable = debt.direction == DebtDirection.theyOweMe;
       transactionId = financeProvider.generateId();
       await financeProvider.addTransaction(TransactionModel(
@@ -317,6 +469,10 @@ class AssetProvider extends ChangeNotifier {
         walletId: walletId,
         isTransfer: true,
       ));
+      if (purchaseCategoryId != null) {
+        await _syncPurchase(
+            HiveBoxes.transactions.get(transactionId)!, purchaseCategoryId, cleanNote, financeProvider);
+      }
     }
     debt.amount += amount;
     debt.additions = [

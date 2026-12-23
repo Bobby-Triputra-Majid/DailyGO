@@ -248,7 +248,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Hapus Transaksi'),
-        content: const Text('Hapus transaksi ini?'),
+        content: Text(context.read<AssetProvider>().deleteQuestion(entry.primary.id)),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
           TextButton(

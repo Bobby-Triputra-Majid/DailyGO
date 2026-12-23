@@ -10,9 +10,7 @@ import '../providers/titipan_provider.dart';
 import '../providers/wallet_provider.dart';
 import '../utils/currency_formatter.dart';
 import '../utils/date_period.dart';
-import '../utils/icon_catalog.dart';
 import '../widgets/amount_field.dart';
-import '../widgets/category_picker_sheet.dart';
 import '../widgets/form_parts.dart';
 
 class AddTransactionScreen extends StatefulWidget {
@@ -94,9 +92,10 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
     // A utang/piutang payment keeps its type and category, or the debt it
     // pays off would no longer make sense.
     final isPayment = isEdit && context.read<AssetProvider>().debtForPayment(widget.existing!.id) != null;
-    final scheme = Theme.of(context).colorScheme;
+    // Bought on credit: no dompet, and it can only be an expense.
+    final isPurchase = isEdit && context.read<AssetProvider>().debtForPurchase(widget.existing!.id) != null;
     final wallets = context.watch<WalletProvider>().wallets;
-    if (!wallets.any((w) => w.id == _walletId) && wallets.isNotEmpty) _walletId = wallets.first.id;
+    if (!isPurchase && !wallets.any((w) => w.id == _walletId) && wallets.isNotEmpty) _walletId = wallets.first.id;
 
     return FormPage(
       title: isEdit ? 'Edit' : 'Transaksi',
@@ -120,7 +119,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
         PillToggle<TxType>(
           options: const {TxType.income: 'Pemasukan', TxType.expense: 'Pengeluaran'},
           value: _type,
-          onChanged: isPayment
+          onChanged: isPayment || isPurchase
               ? null
               : (type) {
                   if (type == _type) return;
@@ -168,52 +167,13 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
                 },
               ),
             if (!_isTitipan)
-              InkWell(
-                borderRadius: BorderRadius.circular(12),
-                onTap: isPayment
-                    ? null
-                    : () async {
-                        dropFocus(context);
-                        final cat = await showCategoryPicker(context, _type);
-                        if (cat != null) setState(() => _category = cat);
-                      },
-                child: SizedBox(
-                  height: 48,
-                  child: Row(
-                    children: [
-                      const Text('Kategori', style: TextStyle(fontSize: 15)),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.end,
-                          children: [
-                            if (_category != null) ...[
-                              Icon(
-                                iconFromCodePoint(_category!.iconCodePoint),
-                                size: 18,
-                                color: Color(_category!.colorValue),
-                              ),
-                              const SizedBox(width: 8),
-                            ],
-                            Flexible(
-                              child: Text(
-                                _category?.name ?? 'Pilih',
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 15,
-                                  color: _category == null ? scheme.outline : null,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Icon(Icons.chevron_right, size: 22, color: scheme.onSurfaceVariant),
-                    ],
-                  ),
-                ),
+              CategoryRow(
+                category: _category,
+                type: _type,
+                onChanged: isPayment ? null : (c) => setState(() => _category = c),
               ),
-            WalletRow(wallets: wallets, value: _walletId, onChanged: (v) => setState(() => _walletId = v)),
+            if (!isPurchase)
+              WalletRow(wallets: wallets, value: _walletId, onChanged: (v) => setState(() => _walletId = v)),
             FormTextField(controller: _noteCtrl),
           ],
         ),
@@ -265,6 +225,13 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
         );
         return;
       }
+      final boughtOn = assets.debtForPurchase(tx.id);
+      if (boughtOn != null && amount < oldAmount - boughtOn.remaining) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Minimal ${formatRupiah(oldAmount - boughtOn.remaining)}, utangnya sudah dibayar')),
+        );
+        return;
+      }
       tx.type = _type;
       tx.amount = amount;
       tx.categoryId = categoryId;
@@ -299,7 +266,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Hapus Transaksi'),
-        content: const Text('Hapus transaksi ini?'),
+        content: Text(context.read<AssetProvider>().deleteQuestion(widget.existing!.id)),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
           TextButton(
