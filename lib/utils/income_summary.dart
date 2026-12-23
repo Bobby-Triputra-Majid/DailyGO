@@ -5,6 +5,7 @@ import '../models/investment_model.dart';
 import '../providers/finance_provider.dart';
 import '../providers/investment_provider.dart';
 import 'date_period.dart';
+import 'grouping.dart';
 import 'icon_catalog.dart';
 
 /// One source line of [IncomeSummary] (Gaji, Grab bersih, ...).
@@ -52,7 +53,8 @@ class IncomeSummary {
     final excluded = finance.penghasilanExcluded;
 
     // Grab bersih — same formula as the Grab tab's Pendapatan Bersih with
-    // BBM & Makan subtracted: Ongkos + Tip − potongan Grab − BBM − Makan.
+    // its running costs subtracted: Ongkos + Tip − potongan Grab − Parkir −
+    // BBM − Makan − Servis.
     var grabNet = 0.0;
     var hasGrab = false;
     final byCategory = <String, double>{};
@@ -61,8 +63,7 @@ class IncomeSummary {
       if (isTripGrab && (t.categoryId == 'grab' || t.categoryId == 'tip')) {
         grabNet += t.amount;
         hasGrab = true;
-      } else if ((isTripGrab && (t.categoryId == 'biaya_admin' || t.categoryId == 'makan')) ||
-          t.categoryId == 'bensin_grab') {
+      } else if ((isTripGrab && (t.categoryId == 'biaya_admin' || t.categoryId == 'parkir')) || isGrabRunningCost(t)) {
         grabNet -= t.amount;
         hasGrab = true;
       } else if (t.type == TxType.income && !_notEarned.contains(t.categoryId) && !excluded.contains(t.categoryId)) {

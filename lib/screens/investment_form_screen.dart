@@ -8,7 +8,7 @@ import '../providers/wallet_provider.dart';
 import '../utils/currency_formatter.dart';
 import '../utils/date_period.dart';
 import '../widgets/amount_field.dart';
-import '../widgets/wallet_dropdown.dart';
+import '../widgets/form_parts.dart';
 import 'investment_screen.dart';
 
 /// Keeps the current time-of-day on a picked date, so entries made on the
@@ -17,40 +17,6 @@ DateTime _withNowTime(DateTime day) {
   final now = nowWib();
   return DateTime(day.year, day.month, day.day, now.hour, now.minute, now.second);
 }
-
-Widget _dateField(BuildContext context, DateTime date, ValueChanged<DateTime> onPicked) {
-  final colorScheme = Theme.of(context).colorScheme;
-  return InkWell(
-    borderRadius: BorderRadius.circular(14),
-    onTap: () async {
-      final picked = await showDatePicker(
-        context: context,
-        initialDate: date,
-        firstDate: DateTime(2015),
-        lastDate: nowWib(),
-      );
-      if (picked != null) onPicked(_withNowTime(picked));
-    },
-    child: Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(border: Border.all(color: colorScheme.outlineVariant), borderRadius: BorderRadius.circular(14)),
-      child: Row(
-        children: [
-          Icon(Icons.calendar_today, size: 18, color: colorScheme.onSurfaceVariant),
-          const SizedBox(width: 10),
-          Text(formatShortDate(date)),
-          const Spacer(),
-          Icon(Icons.chevron_right, color: colorScheme.onSurfaceVariant),
-        ],
-      ),
-    ),
-  );
-}
-
-Widget _label(String text) => Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Text(text, style: const TextStyle(fontWeight: FontWeight.w600)),
-    );
 
 void _snack(BuildContext context, String msg) =>
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
@@ -96,6 +62,14 @@ class _InvestmentFormScreenState extends State<InvestmentFormScreen> {
   DateTime _date = nowWib();
 
   @override
+  void initState() {
+    super.initState();
+    for (final c in [_nameCtrl, _amountCtrl]) {
+      c.addListener(() => setState(() {}));
+    }
+  }
+
+  @override
   void dispose() {
     _nameCtrl.dispose();
     _noteCtrl.dispose();
@@ -108,95 +82,59 @@ class _InvestmentFormScreenState extends State<InvestmentFormScreen> {
     final isEdit = widget.existing != null;
     final walletProvider = context.watch<WalletProvider>();
     final wallets = walletProvider.wallets;
-    final colorScheme = Theme.of(context).colorScheme;
+    if (!wallets.any((w) => w.id == _walletId) && wallets.isNotEmpty) _walletId = wallets.first.id;
 
-    return Scaffold(
-      appBar: AppBar(title: Text(isEdit ? 'Edit Investasi' : 'Investasi Baru')),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          TextField(
-            controller: _nameCtrl,
-            textCapitalization: TextCapitalization.words,
-            decoration: const InputDecoration(labelText: 'Nama Investasi'),
-          ),
-          const SizedBox(height: 20),
-          _label('Jenis'),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: InvestmentKind.values.map((k) {
-              final selected = k == _kind;
-              return ChoiceChip(
-                selected: selected,
-                showCheckmark: false,
-                avatar: Icon(k.icon, size: 18, color: selected ? Colors.white : k.color),
-                label: Text(k.label),
-                labelStyle: TextStyle(color: selected ? Colors.white : null),
-                selectedColor: k.color,
-                onSelected: (_) => setState(() => _kind = k),
-              );
-            }).toList(),
-          ),
-          if (!isEdit) ...[
-            const SizedBox(height: 20),
-            AmountField(controller: _amountCtrl, label: 'Modal awal'),
-            const SizedBox(height: 12),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              value: _fromWallet,
-              onChanged: (v) => setState(() => _fromWallet = v),
-              title: const Text('Ambil dari dompet'),
-            ),
-            if (_fromWallet) ...[
-              const SizedBox(height: 8),
-              WalletDropdown(
-                wallets: wallets,
-                value: wallets.any((w) => w.id == _walletId) ? _walletId : (wallets.isEmpty ? '' : wallets.first.id),
-                onChanged: (v) => setState(() => _walletId = v),
-                label: 'Dari dompet',
-              ),
-              Padding(
-                padding: const EdgeInsets.only(top: 6, left: 4),
-                child: Text(
-                  'Saldo: ${formatRupiah(walletProvider.balanceFor(_walletId))}',
-                  style: TextStyle(fontSize: 12, color: colorScheme.onSurfaceVariant),
-                ),
-              ),
-            ],
-            const SizedBox(height: 20),
-            _label('Tanggal'),
-            _dateField(context, _date, (d) => setState(() => _date = d)),
-          ],
-          const SizedBox(height: 20),
-          TextField(controller: _noteCtrl, decoration: const InputDecoration(labelText: 'Catatan (opsional)'), maxLines: 2),
-          const SizedBox(height: 32),
-          FilledButton(
-            onPressed: _submit,
-            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
-            child: Text(isEdit ? 'Simpan Perubahan' : 'Mulai Investasi'),
-          ),
-        ],
+    return FormPage(
+      title: isEdit ? 'Edit Investasi' : 'Investasi Baru',
+      date: isEdit ? null : _date,
+      onDate: (d) => setState(() => _date = _withNowTime(d)),
+      lastDate: nowWib(),
+      bar: SaveBar(
+        problem: !isEdit && parseFormattedAmount(_amountCtrl.text) <= 0
+            ? 'Isi modal awal'
+            : _nameCtrl.text.trim().isEmpty
+                ? 'Isi nama investasi'
+                : null,
+        onSave: _save,
       ),
+      children: [
+        if (!isEdit) AmountHero(label: 'Modal Awal', color: Colors.indigo, controller: _amountCtrl),
+        FormCard(
+          children: [
+            FormTextField(
+              label: 'Nama Investasi',
+              controller: _nameCtrl,
+              textCapitalization: TextCapitalization.words,
+            ),
+            const SizedBox(height: 5),
+            _KindGrid(value: _kind, onChanged: (k) => setState(() => _kind = k)),
+            const SizedBox(height: 4),
+          ],
+        ),
+        FormCard(
+          children: [
+            if (!isEdit) ...[
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                value: _fromWallet,
+                onChanged: (v) => setState(() => _fromWallet = v),
+                title: const Text('Ambil dari dompet', style: TextStyle(fontSize: 15)),
+              ),
+              if (_fromWallet) ...[
+                WalletRow(wallets: wallets, value: _walletId, onChanged: (v) => setState(() => _walletId = v)),
+                FormHint('Saldo ${formatRupiah(walletProvider.balanceFor(_walletId))}'),
+              ],
+            ],
+            FormTextField(controller: _noteCtrl),
+          ],
+        ),
+      ],
     );
-  }
-
-  /// Set while saving, so a double tap can't record the same thing twice.
-  bool _saving = false;
-
-  Future<void> _submit() async {
-    if (_saving) return;
-    _saving = true;
-    try {
-      await _save();
-    } finally {
-      _saving = false;
-    }
   }
 
   Future<void> _save() async {
     final name = _nameCtrl.text.trim();
-    if (name.isEmpty) return _snack(context, 'Nama wajib diisi');
     final note = _noteCtrl.text.trim().isEmpty ? null : _noteCtrl.text.trim();
     final provider = context.read<InvestmentProvider>();
 
@@ -207,7 +145,6 @@ class _InvestmentFormScreenState extends State<InvestmentFormScreen> {
     }
 
     final amount = parseFormattedAmount(_amountCtrl.text);
-    if (amount <= 0) return _snack(context, 'Modal awal wajib diisi');
     final wallets = context.read<WalletProvider>();
     if (_fromWallet && !await _confirmBalance(context, wallets, _walletId, amount)) return;
     if (!mounted) return;
@@ -221,6 +158,72 @@ class _InvestmentFormScreenState extends State<InvestmentFormScreen> {
       finance: context.read<FinanceProvider>(),
     );
     if (mounted) Navigator.pop(context);
+  }
+}
+
+/// The investment kinds as equal tiles, three to a row.
+class _KindGrid extends StatelessWidget {
+  final InvestmentKind value;
+  final ValueChanged<InvestmentKind> onChanged;
+
+  const _KindGrid({required this.value, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    const perRow = 3;
+    const kinds = InvestmentKind.values;
+    return Column(
+      children: [
+        for (var row = 0; row < kinds.length; row += perRow)
+          Padding(
+            padding: EdgeInsets.only(top: row == 0 ? 0 : 8),
+            child: Row(
+              children: [
+                for (var i = row; i < row + perRow; i++) ...[
+                  if (i > row) const SizedBox(width: 8),
+                  Expanded(child: i < kinds.length ? _tile(context, kinds[i]) : const SizedBox()),
+                ],
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _tile(BuildContext context, InvestmentKind kind) {
+    final scheme = Theme.of(context).colorScheme;
+    final selected = kind == value;
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: Material(
+        color: selected ? kind.color : scheme.surface,
+        borderRadius: BorderRadius.circular(14),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => onChanged(kind),
+          child: SizedBox(
+            height: 62,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(kind.icon, size: 21, color: selected ? Colors.white : kind.color),
+                const SizedBox(height: 5),
+                Text(
+                  kind.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: selected ? Colors.white : scheme.onSurface,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -241,6 +244,14 @@ class _InvestmentActionScreenState extends State<InvestmentActionScreen> {
   String _walletId = kWalletBank;
 
   @override
+  void initState() {
+    super.initState();
+    for (final c in [_amountCtrl]) {
+      c.addListener(() => setState(() {}));
+    }
+  }
+
+  @override
   void dispose() {
     _amountCtrl.dispose();
     _noteCtrl.dispose();
@@ -258,155 +269,89 @@ class _InvestmentActionScreenState extends State<InvestmentActionScreen> {
     final provider = context.watch<InvestmentProvider>();
     final inv = provider.byId(widget.investmentId);
     if (inv == null) return Scaffold(appBar: AppBar(title: Text(_title)));
-    final colorScheme = Theme.of(context).colorScheme;
+    final scheme = Theme.of(context).colorScheme;
     final walletProvider = context.watch<WalletProvider>();
     final wallets = walletProvider.wallets;
-    final before = provider.valueBefore(inv, _date);
+    if (!wallets.any((w) => w.id == _walletId) && wallets.isNotEmpty) _walletId = wallets.first.id;
     final amount = parseFormattedAmount(_amountCtrl.text);
+    final isValuation = widget.kind == InvestmentEntryKind.valuation;
+    final isWithdraw = widget.kind == InvestmentEntryKind.withdraw;
+    final before = provider.valueBefore(inv, _date);
+    final change = amount - before;
 
-    final children = <Widget>[
-      // Context card: which investment, and its value right now.
-      Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(color: colorScheme.surfaceContainerLow, borderRadius: BorderRadius.circular(14)),
-        child: Row(
-          children: [
-            CircleAvatar(
-              backgroundColor: inv.kind.color.withValues(alpha: 0.15),
-              child: Icon(inv.kind.icon, color: inv.kind.color, size: 20),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(inv.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-                  Text('Nilai sekarang ${formatRupiah(inv.currentValue)}',
-                      style: TextStyle(fontSize: 12, color: colorScheme.onSurfaceVariant)),
-                ],
-              ),
-            ),
-          ],
-        ),
+    return FormPage(
+      title: _title,
+      date: _date,
+      onDate: (d) => setState(() => _date = _withNowTime(d)),
+      lastDate: nowWib(),
+      bar: SaveBar(
+        // A value of 0 is valid: the investment lost everything.
+        problem: isValuation
+            ? (_amountCtrl.text.isEmpty ? 'Isi nilai sekarang' : null)
+            : amount <= 0
+                ? 'Isi jumlah'
+                : isWithdraw && amount > inv.currentValue
+                    ? 'Maksimal ${formatRupiah(inv.currentValue)}'
+                    : null,
+        onSave: () => _save(inv),
       ),
-      const SizedBox(height: 20),
-    ];
-
-    if (widget.kind == InvestmentEntryKind.valuation) {
-      final change = amount - before;
-      final pct = before <= 0 ? 0.0 : change / before * 100;
-      children.addAll([
-        AmountField(
+      children: [
+        AmountHero(
+          label: isValuation ? 'Nilai Sekarang' : 'Jumlah',
+          caption: '${inv.name} · ${formatRupiah(inv.currentValue)}',
+          color: Colors.indigo,
           controller: _amountCtrl,
-          label: 'Nilai Sekarang',
-          onChanged: (_) => setState(() {}),
-        ),
-        const SizedBox(height: 16),
-        if (_amountCtrl.text.isNotEmpty)
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: profitColor(change).withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: profitColor(change).withValues(alpha: 0.3)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Text(formatRupiah(before), style: TextStyle(color: colorScheme.onSurfaceVariant)),
-                    const Padding(padding: EdgeInsets.symmetric(horizontal: 8), child: Icon(Icons.arrow_forward, size: 16)),
-                    Expanded(
-                      child: Text(formatRupiah(amount),
-                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                ProfitPill(profit: change, percent: pct),
-              ],
-            ),
-          ),
-      ]);
-    } else {
-      final isWithdraw = widget.kind == InvestmentEntryKind.withdraw;
-      children.addAll([
-        AmountField(
-          controller: _amountCtrl,
-          label: 'Jumlah',
-          onChanged: (_) => setState(() {}),
         ),
         if (isWithdraw)
           Align(
             alignment: Alignment.centerRight,
-            child: TextButton.icon(
-              icon: const Icon(Icons.select_all, size: 18),
-              label: Text('Tarik semua (${formatRupiah(inv.currentValue)})'),
-              onPressed: () => setState(() => _amountCtrl.text = formatPlainThousands(inv.currentValue)),
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: ActionChip(
+                label: Text('Tarik semua (${formatRupiah(inv.currentValue)})'),
+                visualDensity: VisualDensity.compact,
+                shape: const StadiumBorder(),
+                onPressed: () => _amountCtrl.text = formatPlainThousands(inv.currentValue),
+              ),
             ),
           ),
-        const SizedBox(height: 12),
-        WalletDropdown(
-          wallets: wallets,
-          value: wallets.any((w) => w.id == _walletId) ? _walletId : (wallets.isEmpty ? '' : wallets.first.id),
-          onChanged: (v) => setState(() => _walletId = v),
-          label: isWithdraw ? 'Masuk ke dompet' : 'Dari dompet',
+        FormCard(
+          children: [
+            if (isValuation && _amountCtrl.text.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Dari ${formatRupiah(before)}',
+                        style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
+                      ),
+                    ),
+                    ProfitPill(profit: change, percent: before <= 0 ? 0.0 : change / before * 100),
+                  ],
+                ),
+              ),
+            if (!isValuation) ...[
+              WalletRow(
+                label: isWithdraw ? 'Masuk dompet' : 'Dari dompet',
+                wallets: wallets,
+                value: _walletId,
+                onChanged: (v) => setState(() => _walletId = v),
+              ),
+              FormHint('Saldo ${formatRupiah(walletProvider.balanceFor(_walletId))}'),
+            ],
+            FormTextField(controller: _noteCtrl),
+          ],
         ),
-        Padding(
-          padding: const EdgeInsets.only(top: 6, left: 4),
-          child: Text(
-            'Saldo: ${formatRupiah(walletProvider.balanceFor(_walletId))}',
-            style: TextStyle(fontSize: 12, color: colorScheme.onSurfaceVariant),
-          ),
-        ),
-      ]);
-    }
-
-    children.addAll([
-      const SizedBox(height: 20),
-      _label('Tanggal'),
-      _dateField(context, _date, (d) => setState(() => _date = d)),
-      const SizedBox(height: 20),
-      TextField(controller: _noteCtrl, decoration: const InputDecoration(labelText: 'Catatan (opsional)'), maxLines: 2),
-      const SizedBox(height: 32),
-      FilledButton(
-        onPressed: () => _submit(inv),
-        style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
-        child: const Text('Simpan'),
-      ),
-    ]);
-
-    return Scaffold(
-      appBar: AppBar(title: Text(_title)),
-      body: ListView(padding: const EdgeInsets.all(16), children: children),
+      ],
     );
-  }
-
-  /// Set while saving, so a double tap can't record the same thing twice.
-  bool _saving = false;
-
-  Future<void> _submit(InvestmentModel inv) async {
-    if (_saving) return;
-    _saving = true;
-    try {
-      await _save(inv);
-    } finally {
-      _saving = false;
-    }
   }
 
   Future<void> _save(InvestmentModel inv) async {
     final provider = context.read<InvestmentProvider>();
     final amount = parseFormattedAmount(_amountCtrl.text);
     final note = _noteCtrl.text.trim().isEmpty ? null : _noteCtrl.text.trim();
-    // A value of 0 is valid: the investment lost everything.
-    final isValuation = widget.kind == InvestmentEntryKind.valuation;
-    if (isValuation ? _amountCtrl.text.isEmpty : amount <= 0) return _snack(context, 'Jumlah wajib diisi');
-
-    if (widget.kind == InvestmentEntryKind.withdraw && amount > inv.currentValue) {
-      return _snack(context, 'Maksimal ${formatRupiah(inv.currentValue)}');
-    }
     final problem = provider.checkAdd(inv, widget.kind, amount, _date);
     if (problem != null) return _snack(context, problem);
 

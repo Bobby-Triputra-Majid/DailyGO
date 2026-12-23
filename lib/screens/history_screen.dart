@@ -8,8 +8,11 @@ import '../utils/date_period.dart';
 import '../utils/grouping.dart';
 import '../utils/icon_catalog.dart';
 import '../widgets/period_selector.dart';
+import '../widgets/entry_list.dart';
 import '../widgets/transaction_tile.dart';
 import 'add_transaction_screen.dart';
+import 'grab_entry_screen.dart';
+import 'grab_food_entry_screen.dart';
 
 class HistoryScreen extends StatefulWidget {
   const HistoryScreen({super.key});
@@ -42,16 +45,13 @@ class _HistoryScreenState extends State<HistoryScreen> {
     }
     final entries = groupTransactions(txs);
 
-    final grouped = <String, List<DisplayEntry>>{};
-    for (final e in entries) {
-      grouped.putIfAbsent(_dateKey(e.date), () => []).add(e);
-    }
+    final days = splitByDay(entries);
 
     final categoryOptions = _typeFilter != null ? provider.categoriesOfType(_typeFilter!) : provider.categories;
     final colorScheme = Theme.of(context).colorScheme;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Riwayat Transaksi')),
+      appBar: AppBar(title: const Text('Riwayat')),
       body: Padding(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
         child: Column(
@@ -65,23 +65,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
               onToday: () => setState(() => _anchor = nowWib()),
             ),
             const SizedBox(height: 10),
-            TextField(
-              controller: _searchCtrl,
-              onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
-              decoration: InputDecoration(
-                hintText: 'Cari',
-                prefixIcon: const Icon(Icons.search),
-                suffixIcon: _query.isEmpty
-                    ? null
-                    : IconButton(
-                        icon: const Icon(Icons.close),
-                        onPressed: () => setState(() {
-                          _searchCtrl.clear();
-                          _query = '';
-                        }),
-                      ),
-              ),
-            ),
+            SearchField(controller: _searchCtrl, onChanged: (q) => setState(() => _query = q)),
             const SizedBox(height: 10),
             Row(
               children: [
@@ -117,40 +101,20 @@ class _HistoryScreenState extends State<HistoryScreen> {
                         style: TextStyle(color: colorScheme.onSurfaceVariant),
                       ),
                     )
-                  : Builder(builder: (context) {
-                      final groupList = grouped.entries.toList();
-                      return ListView.builder(
-                        itemCount: groupList.length,
-                        itemBuilder: (context, index) {
-                          final g = groupList[index];
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Padding(
-                                padding: const EdgeInsets.symmetric(vertical: 8),
-                                child: Text(
-                                  g.key,
-                                  style: TextStyle(color: colorScheme.onSurfaceVariant, fontWeight: FontWeight.w600, fontSize: 12),
-                                ),
-                              ),
-                              Card(
-                                margin: const EdgeInsets.only(bottom: 8),
-                                child: Column(
-                                  children: g.value
-                                      .map((e) => TransactionTile(
-                                            entry: e,
-                                            categoryResolver: provider.categoryById,
-                                            onTap: () => _openEntry(context, e),
-                                            onDelete: () => _confirmDelete(context, provider, e),
-                                          ))
-                                      .toList(),
-                                ),
-                              ),
-                            ],
-                          );
-                        },
-                      );
-                    }),
+                  : ListView.builder(
+                      padding: const EdgeInsets.only(top: 8, bottom: 16),
+                      itemCount: days.length,
+                      itemBuilder: (context, index) => DaySection(
+                        entries: days[index],
+                        tile: (e) => TransactionTile(
+                          entry: e,
+                          showDate: false,
+                          categoryResolver: provider.categoryById,
+                          onTap: () => _openEntry(context, e),
+                          onDelete: () => _confirmDelete(context, provider, e),
+                        ),
+                      ),
+                    ),
             ),
           ],
         ),
@@ -158,16 +122,22 @@ class _HistoryScreenState extends State<HistoryScreen> {
     );
   }
 
-  String _dateKey(DateTime d) {
-    final now = nowWib();
-    final today = DateTime(now.year, now.month, now.day);
-    final day = DateTime(d.year, d.month, d.day);
-    if (day == today) return 'Hari ini';
-    if (day == today.subtract(const Duration(days: 1))) return 'Kemarin';
-    return formatShortDate(d);
-  }
-
   void _openEntry(BuildContext context, DisplayEntry entry) {
+    if (entry.isGrabTrip) {
+      // The list may be filtered, so load every row of the trip.
+      final trip = DisplayEntry(context
+          .read<FinanceProvider>()
+          .allTransactions
+          .where((t) => t.groupId == entry.groupId && !t.isTransfer)
+          .toList());
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => trip.isGrabFood ? GrabFoodEntryScreen(existing: trip) : GrabEntryScreen(existing: trip),
+        ),
+      );
+      return;
+    }
     if (entry.isGroup) {
       _showGroupDetail(context, entry);
       return;
@@ -188,7 +158,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(entry.groupLabel ?? 'Detail', style: Theme.of(context).textTheme.titleMedium),
+                Text(entry.groupTitle ?? 'Detail', style: Theme.of(context).textTheme.titleMedium),
                 const SizedBox(height: 12),
                 ...entry.transactions.map((t) {
                   final c = provider.categoryById(t.categoryId);
@@ -208,10 +178,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
                 const Divider(),
                 ListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Total', style: TextStyle(fontWeight: FontWeight.bold)),
+                  title: const Text('Total'),
                   trailing: Text(
                     '${entry.totalAmount >= 0 ? '+' : '-'}${formatRupiah(entry.totalAmount.abs())}',
-                    style: const TextStyle(fontWeight: FontWeight.bold),
                   ),
                 ),
               ],
@@ -227,12 +196,12 @@ class _HistoryScreenState extends State<HistoryScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Hapus Transaksi'),
-        content: Text(entry.isGroup ? 'Hapus semua catatan trip ini?' : 'Hapus transaksi ini?'),
+        content: Text(entry.isGroup || entry.isGrabTrip ? 'Hapus semua catatan trip ini?' : 'Hapus transaksi ini?'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
           TextButton(
             onPressed: () {
-              if (entry.isGroup) {
+              if (entry.isGroup || entry.isGrabTrip) {
                 provider.deleteGroup(entry.groupId!);
               } else {
                 context.read<AssetProvider>().deleteTransaction(entry.primary.id, provider);

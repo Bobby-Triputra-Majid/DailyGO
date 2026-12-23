@@ -10,6 +10,7 @@ import '../screens/debt_entry_screen.dart';
 import '../utils/currency_formatter.dart';
 import '../utils/date_period.dart';
 import '../widgets/amount_field.dart';
+import '../widgets/entry_list.dart';
 import '../widgets/wallet_dropdown.dart';
 
 /// One row for a single debt record (used in the per-person detail list).
@@ -37,21 +38,20 @@ class DebtTile extends StatelessWidget {
       else if (!hasNote)
         'Belum dibayar',
       if (debt.additions.isNotEmpty) '${debt.additions.length}x tambah utang',
-    ].join(' • ');
+    ].join(' · ');
 
-    return ListTile(
+    final settled = colorScheme.onSurfaceVariant;
+    return EntryRow(
       onTap: onTap,
-      leading: CircleAvatar(
-        backgroundColor: color.withOpacity(0.15),
-        child: Icon(isReceivable ? Icons.call_received : Icons.call_made, color: color, size: 20),
-      ),
-      title: Text(hasNote ? debt.note! : '${isReceivable ? 'Piutang' : 'Utang'} ${formatShortDate(debt.date)}'),
-      subtitle: Text(subtitle, style: debt.isPaid ? TextStyle(color: colorScheme.onSurfaceVariant) : null),
+      icon: debt.isPaid ? Icons.check : (isReceivable ? Icons.call_received : Icons.call_made),
+      color: debt.isPaid ? settled : color,
+      title: hasNote ? debt.note! : '${isReceivable ? 'Piutang' : 'Utang'} ${formatShortDate(debt.date)}',
+      subtitle: subtitle,
       trailing: Text(
         formatRupiah(debt.isPaid ? debt.amount : debt.remaining),
         style: TextStyle(
-          color: debt.isPaid ? colorScheme.onSurfaceVariant : color,
-          fontWeight: FontWeight.bold,
+          fontSize: 15,
+          color: debt.isPaid ? settled : color,
           decoration: debt.isPaid ? TextDecoration.lineThrough : null,
         ),
       ),
@@ -74,7 +74,7 @@ void showDebtActions(BuildContext context, AssetProvider assetProvider, FinanceP
             mainAxisSize: MainAxisSize.min,
             children: [
               ListTile(
-                title: Text(debt.personName, style: const TextStyle(fontWeight: FontWeight.bold)),
+                title: Text(debt.personName),
                 subtitle: Text(
                   debt.paidAmount > 0 && !debt.isPaid
                       ? 'Sisa ${formatRupiah(debt.remaining)} dari ${formatRupiah(debt.amount)}'
@@ -261,7 +261,7 @@ void _showAddToDebtDialog(BuildContext context, AssetProvider assetProvider, Fin
               const SizedBox(height: 12),
               TextField(
                 controller: noteCtrl,
-                decoration: const InputDecoration(labelText: 'Catatan (opsional)'),
+                decoration: const InputDecoration(labelText: 'Catatan'),
               ),
               const SizedBox(height: 4),
               SwitchListTile(

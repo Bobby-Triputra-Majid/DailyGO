@@ -109,7 +109,7 @@ class _TitipanTile extends StatelessWidget {
           : Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(formatRupiah(t.remaining), style: const TextStyle(fontWeight: FontWeight.bold)),
+                Text(formatRupiah(t.remaining)),
                 const SizedBox(width: 8),
                 FilledButton.tonal(
                   onPressed: () => showForwardSheet(context, t),
@@ -170,7 +170,7 @@ class _ForwardSheetState extends State<_ForwardSheet> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('Teruskan titipan ${t.personName}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+          Text('Teruskan titipan ${t.personName}', style: const TextStyle(fontSize: 18)),
           const SizedBox(height: 4),
           Text('Sisa: ${formatRupiah(t.remaining)}', style: const TextStyle(fontSize: 13)),
           const SizedBox(height: 16),
@@ -256,7 +256,7 @@ void _showDetail(BuildContext context, TitipanModel t) {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('Titipan ${t.personName}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+                          Text('Titipan ${t.personName}', style: const TextStyle(fontSize: 18)),
                           Text(
                             t.isDone ? 'Sudah diteruskan semua' : 'Sisa ${formatRupiah(t.remaining)}',
                             style: TextStyle(color: t.isDone ? kStatIncomeColor : colorScheme.onSurfaceVariant),

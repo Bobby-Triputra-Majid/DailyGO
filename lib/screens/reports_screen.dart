@@ -1,4 +1,3 @@
-import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../models/category_model.dart';
@@ -6,6 +5,10 @@ import '../providers/finance_provider.dart';
 import '../utils/currency_formatter.dart';
 import '../utils/date_period.dart';
 import '../utils/icon_catalog.dart';
+import '../widgets/entry_list.dart';
+import '../widgets/form_parts.dart';
+import '../widgets/gradient_stat_card.dart';
+import '../widgets/motion.dart';
 import '../widgets/period_selector.dart';
 
 class ReportsScreen extends StatefulWidget {
@@ -24,10 +27,13 @@ class _ReportsScreenState extends State<ReportsScreen> {
   Widget build(BuildContext context) {
     final provider = context.watch<FinanceProvider>();
     final range = PeriodUtils.rangeFor(_periodType, _anchor);
-    final breakdown = provider.categoryBreakdown(range, _type);
-    final total = breakdown.values.fold(0.0, (a, b) => a + b);
-    final colorScheme = Theme.of(context).colorScheme;
-    final typeColor = _type == TxType.income ? Colors.green.shade600 : Colors.red.shade600;
+    final flow = provider.cashFlow(range);
+    double sum(List<(CategoryModel, double)> l) => l.fold(0.0, (s, e) => s + e.$2);
+    final totalIncome = sum(flow.income);
+    final totalExpense = sum(flow.expense);
+    final slices = _type == TxType.income ? flow.income : flow.expense;
+    final total = _type == TxType.income ? totalIncome : totalExpense;
+    double share(double v) => total <= 0 ? 0 : (v / total).clamp(0.0, 1.0);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Laporan')),
@@ -42,101 +48,80 @@ class _ReportsScreenState extends State<ReportsScreen> {
             onNext: () => setState(() => _anchor = PeriodUtils.shift(_periodType, _anchor, 1)),
             onToday: () => setState(() => _anchor = nowWib()),
           ),
-          const SizedBox(height: 16),
-          SegmentedButton<TxType>(
-            segments: const [
-              ButtonSegment(value: TxType.income, label: Text('Pemasukan')),
-              ButtonSegment(value: TxType.expense, label: Text('Pengeluaran')),
+          const SizedBox(height: 12),
+          GradientStatCard(
+            title: 'Masuk − Keluar',
+            mainValue: totalIncome - totalExpense,
+            stats: [
+              StatItemData(icon: Icons.arrow_downward, label: 'Masuk', value: totalIncome, color: kStatIncomeColor),
+              StatItemData(icon: Icons.arrow_upward, label: 'Keluar', value: totalExpense, color: kStatExpenseColor),
             ],
-            selected: {_type},
-            onSelectionChanged: (s) => setState(() => _type = s.first),
           ),
-          const SizedBox(height: 20),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(vertical: 22),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [typeColor, typeColor.withOpacity(0.75)],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Column(
-              children: [
-                Text(
-                  formatRupiah(total),
-                  style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  _type == TxType.income ? 'Total Pemasukan' : 'Total Pengeluaran',
-                  style: TextStyle(color: Colors.white.withOpacity(0.85), fontSize: 13),
-                ),
-              ],
-            ),
+          const SizedBox(height: 12),
+          FormCard(
+            children: [
+              _saldoRow('Saldo di awal', flow.opening),
+              _saldoRow('Masuk − Keluar', totalIncome - totalExpense, change: true),
+              if (flow.debts != 0) _saldoRow('Utang & piutang', flow.debts, change: true),
+              if (flow.others != 0) _saldoRow('Titipan & investasi', flow.others, change: true),
+              _saldoRow('Saldo di akhir', flow.opening + totalIncome - totalExpense + flow.debts + flow.others),
+            ],
           ),
-          const SizedBox(height: 24),
-          if (breakdown.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 40),
-              child: Center(child: Text('Belum ada data', style: TextStyle(color: colorScheme.onSurfaceVariant))),
-            )
-          else
-            Card(
-              margin: EdgeInsets.zero,
-              clipBehavior: Clip.antiAlias,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
-                child: Column(
-                  children: [
-                    SizedBox(
-                      height: 220,
-                      child: PieChart(
-                        PieChartData(
-                          sectionsSpace: 2,
-                          centerSpaceRadius: 50,
-                          sections: breakdown.entries.map((e) {
-                            final pct = total == 0 ? 0.0 : e.value / total * 100;
-                            return PieChartSectionData(
-                              value: e.value,
-                              color: Color(e.key.colorValue),
-                              title: '${pct.toStringAsFixed(0)}%',
-                              radius: 55,
-                              titleStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white),
-                            );
-                          }).toList(),
+          PillToggle<TxType>(
+            options: const {TxType.income: 'Masuk', TxType.expense: 'Keluar'},
+            value: _type,
+            onChanged: (v) => setState(() => _type = v),
+          ),
+          const SizedBox(height: 14),
+          SmoothSwap(
+            id: (range.start, _periodType, _type),
+            child: slices.isEmpty
+                ? const EmptyNote('Belum ada data', icon: Icons.pie_chart_outline)
+                : EntryCard(
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: SplitBar(
+                            parts: [for (final e in slices) (share(e.$2), Color(e.$1.colorValue))],
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 12),
-                    ...breakdown.entries.map((e) {
-                      final pct = total == 0 ? 0.0 : e.value / total * 100;
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 8),
-                        child: Row(
-                          children: [
-                            CircleAvatar(
-                              radius: 16,
-                              backgroundColor: Color(e.key.colorValue).withOpacity(0.15),
-                              child: Icon(iconFromCodePoint(e.key.iconCodePoint), size: 16, color: Color(e.key.colorValue)),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(child: Text(e.key.name)),
-                            Text('${pct.toStringAsFixed(1)}%', style: TextStyle(color: colorScheme.onSurfaceVariant)),
-                            const SizedBox(width: 10),
-                            Text(formatRupiah(e.value), style: const TextStyle(fontWeight: FontWeight.w600)),
-                          ],
+                      for (final (i, e) in slices.indexed)
+                        StaggerIn(
+                          index: i,
+                          child: ShareRow(
+                            icon: iconFromCodePoint(e.$1.iconCodePoint),
+                            color: Color(e.$1.colorValue),
+                            label: e.$1.name,
+                            amount: formatRupiah(e.$2),
+                            share: share(e.$2),
+                          ),
                         ),
-                      );
-                    }),
-                  ],
-                ),
-              ),
-            ),
+                    ],
+                  ),
+          ),
         ],
       ),
     );
   }
+
+  /// [change] marks what was added to or taken from the Saldo.
+  Widget _saldoRow(String label, double value, {bool change = false}) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          children: [
+            Expanded(child: Text(label, style: const TextStyle(fontSize: 13))),
+            AnimatedAmount(
+              value,
+              format: (v) => '${v < 0 ? '-' : (change && v > 0 ? '+' : '')}${formatRupiah(v.abs())}',
+              style: TextStyle(
+                fontSize: 15,
+                color: !change || value == 0 ? null : (value > 0 ? Colors.green.shade700 : Colors.red.shade700),
+              ),
+            ),
+          ],
+        ),
+      );
 }

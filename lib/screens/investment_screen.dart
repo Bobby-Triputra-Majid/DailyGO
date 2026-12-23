@@ -8,7 +8,10 @@ import '../utils/currency_formatter.dart';
 import '../utils/date_period.dart';
 import '../utils/icon_catalog.dart';
 import '../utils/income_summary.dart';
+import '../widgets/entry_list.dart';
 import '../widgets/gradient_stat_card.dart';
+import '../widgets/motion.dart';
+import '../widgets/period_selector.dart';
 import 'investment_detail_screen.dart';
 import 'investment_form_screen.dart';
 
@@ -48,7 +51,7 @@ class ProfitPill extends StatelessWidget {
       children: [
         Icon(profitIcon(profit), size: fontSize + 3, color: color),
         const SizedBox(width: 4),
-        Text(text, style: TextStyle(color: color, fontSize: fontSize, fontWeight: FontWeight.w600)),
+        Text(text, style: TextStyle(color: color, fontSize: fontSize)),
       ],
     );
   }
@@ -77,86 +80,17 @@ class InvestmentHeaderCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final statRow = <Widget>[];
-    for (var i = 0; i < stats.length; i++) {
-      statRow.add(Expanded(child: _HeaderStat(data: stats[i])));
-      if (i != stats.length - 1) statRow.add(Container(width: 1, height: 36, color: Colors.white24));
-    }
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [colorScheme.primary, colorScheme.primary.withValues(alpha: 0.72)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(title, style: TextStyle(color: Colors.white.withValues(alpha: 0.85), fontSize: 13)),
+    return HeroCard(
+      stats: stats,
+      children: [
+        Text(title, style: TextStyle(color: Colors.white.withValues(alpha: 0.85), fontSize: 13)),
+        const SizedBox(height: 4),
+        HeroAmount(value),
+        if (showPill) ...[
           const SizedBox(height: 6),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              formatRupiah(value),
-              style: const TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.bold),
-            ),
-          ),
-          if (showPill) ...[
-            const SizedBox(height: 8),
-            ProfitPill(profit: profit, percent: percent, onGradient: true),
-          ],
-          if (statRow.isNotEmpty) ...[
-            const SizedBox(height: 14),
-            Row(children: statRow),
-          ],
+          ProfitPill(profit: profit, percent: percent, onGradient: true),
         ],
-      ),
-    );
-  }
-}
-
-class _HeaderStat extends StatelessWidget {
-  final StatItemData data;
-  const _HeaderStat({required this.data});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 6),
-      child: Row(
-        children: [
-          CircleAvatar(
-            radius: 12,
-            backgroundColor: data.color ?? Colors.white.withValues(alpha: 0.15),
-            child: Icon(data.icon, size: 12, color: Colors.white),
-          ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(data.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: Colors.white.withValues(alpha: 0.8), fontSize: 11)),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    formatRupiah(data.value, withSymbol: false),
-                    style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+      ],
     );
   }
 }
@@ -169,11 +103,13 @@ class InvestmentScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Investasi')),
-      floatingActionButton: FloatingActionButton(
-        heroTag: 'fab_investasi',
-        tooltip: 'Investasi Baru',
-        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const InvestmentFormScreen())),
-        child: const Icon(Icons.add),
+      floatingActionButton: PressScale(
+        child: FloatingActionButton(
+          heroTag: 'fab_investasi',
+          tooltip: 'Investasi Baru',
+          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const InvestmentFormScreen())),
+          child: const Icon(Icons.add),
+        ),
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
@@ -218,7 +154,6 @@ class _PortfolioView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<InvestmentProvider>();
-    final colorScheme = Theme.of(context).colorScheme;
     final all = provider.investments;
     final active = all.where((i) => !i.isClosed).toList();
     final closed = all.where((i) => i.isClosed).toList();
@@ -243,24 +178,19 @@ class _PortfolioView extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 8),
         if (all.isEmpty)
-          _EmptyState(colorScheme: colorScheme)
+          const EmptyNote('Belum ada investasi', icon: Icons.candlestick_chart_outlined)
         else ...[
-          Text('Portofolio', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 8),
+          const SectionTitle('Portofolio'),
           if (active.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              child: Text('Semua investasi sudah dicairkan', style: TextStyle(color: colorScheme.onSurfaceVariant)),
-            )
+            const EmptyNote('Semua investasi sudah dicairkan', icon: Icons.check)
           else
-            Card(child: Column(children: active.map((i) => InvestmentTile(investment: i)).toList())),
+            EntryCard(children: [for (final i in active) InvestmentTile(investment: i)]),
           if (closed.isNotEmpty) ...[
-            const SizedBox(height: 20),
-            Text('Sudah Dicairkan', style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 8),
-            Card(child: Column(children: closed.map((i) => InvestmentTile(investment: i)).toList())),
+            const SectionTitle('Sudah Dicairkan'),
+            EntryCard(children: [for (final i in closed) InvestmentTile(investment: i)]),
           ],
         ],
       ],
@@ -278,7 +208,6 @@ class _IncomeView extends StatelessWidget {
   Widget build(BuildContext context) {
     final finance = context.watch<FinanceProvider>();
     final investments = context.watch<InvestmentProvider>();
-    final colorScheme = Theme.of(context).colorScheme;
     final range = PeriodUtils.rangeFor(PeriodType.month, month);
     final summary = IncomeSummary.compute(range, finance, investments);
     final total = summary.total;
@@ -297,51 +226,44 @@ class _IncomeView extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            IconButton(icon: const Icon(Icons.chevron_left), onPressed: () => onShift(-1)),
-            Expanded(
-              child: Text(
-                range.label,
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-              ),
-            ),
-            IconButton(icon: const Icon(Icons.chevron_right), onPressed: isCurrentMonth ? null : () => onShift(1)),
-          ],
+        PeriodStepper(
+          label: range.label,
+          onPrev: () => onShift(-1),
+          onNext: isCurrentMonth ? null : () => onShift(1),
         ),
         const SizedBox(height: 8),
         InvestmentHeaderCard(title: 'Total Penghasilan', value: total, showPill: false),
-        const SizedBox(height: 20),
-        Row(
-          children: [
-            Expanded(child: Text('Sumber Penghasilan', style: Theme.of(context).textTheme.titleMedium)),
-            TextButton.icon(
-              icon: const Icon(Icons.tune, size: 18),
-              label: const Text('Atur Sumber'),
-              onPressed: () => _showSourceSettings(context),
-            ),
-          ],
-        ),
-        const SizedBox(height: 4),
-        if (summary.lines.isEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 24),
-            child: Center(
-              child: Text('Belum ada penghasilan', style: TextStyle(color: colorScheme.onSurfaceVariant)),
-            ),
-          )
-        else
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
-              child: Column(children: summary.lines.map((l) => _IncomeLineRow(line: l, total: total)).toList()),
-            ),
+        const SizedBox(height: 8),
+        SectionTitle(
+          'Sumber Penghasilan',
+          action: TextButton.icon(
+            icon: const Icon(Icons.tune, size: 18),
+            label: const Text('Atur Sumber'),
+            onPressed: () => _showSourceSettings(context),
           ),
+        ),
+        SmoothSwap(
+          id: range.start,
+          child: summary.lines.isEmpty
+              ? const EmptyNote('Belum ada penghasilan', icon: Icons.payments_outlined)
+              : EntryCard(
+                  children: [
+                    for (final l in summary.lines)
+                      ShareRow(
+                        icon: l.icon,
+                        color: l.color,
+                        label: l.label,
+                        hint: l.hint,
+                        amount: l.amount < 0 ? formatSignedRupiah(l.amount) : formatRupiah(l.amount),
+                        amountColor: l.amount < 0 ? kStatExpenseColor : null,
+                        share: total <= 0 || l.amount < 0 ? 0 : (l.amount / total).clamp(0.0, 1.0),
+                      ),
+                  ],
+                ),
+        ),
         if (history.any((h) => h.$2 != 0)) ...[
-          const SizedBox(height: 20),
-          Text('6 Bulan Terakhir', style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 8),
+          const SectionTitle('6 Bulan Terakhir'),
           Card(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(8, 16, 16, 8),
@@ -382,7 +304,7 @@ void _showSourceSettings(BuildContext context) {
               children: [
                 const Padding(
                   padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
-                  child: Text('Sumber Penghasilan', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+                  child: Text('Sumber Penghasilan', style: TextStyle(fontSize: 18)),
                 ),
                 item(FinanceProvider.penghasilanGrabId, Icons.local_taxi, IncomeSummary.grabColor, 'Grab (bersih)'),
                 item(FinanceProvider.penghasilanInvestasiId, Icons.candlestick_chart, IncomeSummary.investColor,
@@ -401,84 +323,6 @@ void _showSourceSettings(BuildContext context) {
   );
 }
 
-class _IncomeLineRow extends StatelessWidget {
-  final IncomeLine line;
-  final double total;
-  const _IncomeLineRow({required this.line, required this.total});
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final isNegative = line.amount < 0;
-    final share = total <= 0 || isNegative ? 0.0 : (line.amount / total).clamp(0.0, 1.0);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Row(
-        children: [
-          CircleAvatar(
-            radius: 17,
-            backgroundColor: line.color.withValues(alpha: 0.15),
-            child: Icon(line.icon, size: 17, color: line.color),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text.rich(
-                        TextSpan(
-                          text: line.label,
-                          children: [
-                            if (line.hint != null)
-                              TextSpan(
-                                text: '  ${line.hint}',
-                                style: TextStyle(fontSize: 10.5, color: colorScheme.onSurfaceVariant),
-                              ),
-                          ],
-                        ),
-                        style: const TextStyle(fontSize: 13.5),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    Text(
-                      isNegative ? formatSignedRupiah(line.amount) : formatRupiah(line.amount),
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w600,
-                        color: isNegative ? kStatExpenseColor : null,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 5),
-                Row(
-                  children: [
-                    Expanded(
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(4),
-                        child: LinearProgressIndicator(
-                          value: share,
-                          minHeight: 5,
-                          color: line.color,
-                          backgroundColor: colorScheme.surfaceContainerHighest,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _IncomeBarChart extends StatelessWidget {
   final List<(DateTime, double)> history;
   const _IncomeBarChart({required this.history});
@@ -487,88 +331,71 @@ class _IncomeBarChart extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final maxY = history.fold(0.0, (m, h) => h.$2 > m ? h.$2 : m);
-    return BarChart(
-      BarChartData(
-        maxY: maxY <= 0 ? 1 : maxY * 1.15,
-        minY: 0,
-        gridData: FlGridData(
-          show: true,
-          drawVerticalLine: false,
-          getDrawingHorizontalLine: (_) => FlLine(color: colorScheme.outlineVariant.withValues(alpha: 0.5), strokeWidth: 1),
-        ),
-        borderData: FlBorderData(show: false),
-        titlesData: FlTitlesData(
-          topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-          rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-          leftTitles: AxisTitles(
-            sideTitles: SideTitles(
-              showTitles: true,
-              reservedSize: 44,
-              getTitlesWidget: (value, meta) {
-                if (value == meta.max) return const SizedBox.shrink();
-                return Text(compactRupiah(value), style: TextStyle(fontSize: 10, color: colorScheme.onSurfaceVariant));
-              },
-            ),
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 600),
+      curve: kMotionCurve,
+      builder: (_, grow, _) => BarChart(
+        BarChartData(
+          maxY: maxY <= 0 ? 1 : maxY * 1.15,
+          minY: 0,
+          gridData: FlGridData(
+            show: true,
+            drawVerticalLine: false,
+            getDrawingHorizontalLine: (_) => FlLine(color: colorScheme.outlineVariant.withValues(alpha: 0.5), strokeWidth: 1),
           ),
-          bottomTitles: AxisTitles(
-            sideTitles: SideTitles(
-              showTitles: true,
-              reservedSize: 22,
-              getTitlesWidget: (value, meta) {
-                final i = value.toInt();
-                if (i < 0 || i >= history.length) return const SizedBox.shrink();
-                return Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: Text(shortMonths[history[i].$1.month - 1],
-                      style: TextStyle(fontSize: 10.5, color: colorScheme.onSurfaceVariant)),
-                );
-              },
-            ),
-          ),
-        ),
-        barTouchData: BarTouchData(
-          touchTooltipData: BarTouchTooltipData(
-            getTooltipColor: (_) => colorScheme.inverseSurface,
-            getTooltipItem: (group, _, rod, _) => BarTooltipItem(
-              formatRupiah(rod.toY),
-              TextStyle(color: colorScheme.onInverseSurface, fontSize: 11, fontWeight: FontWeight.w600),
-            ),
-          ),
-        ),
-        barGroups: [
-          for (var i = 0; i < history.length; i++)
-            BarChartGroupData(x: i, barRods: [
-              BarChartRodData(
-                toY: history[i].$2 < 0 ? 0 : history[i].$2,
-                width: 18,
-                color: i == history.length - 1 ? colorScheme.primary : colorScheme.primary.withValues(alpha: 0.4),
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(6)),
+          borderData: FlBorderData(show: false),
+          titlesData: FlTitlesData(
+            topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+            rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+            leftTitles: AxisTitles(
+              sideTitles: SideTitles(
+                showTitles: true,
+                reservedSize: 44,
+                getTitlesWidget: (value, meta) {
+                  if (value == meta.max) return const SizedBox.shrink();
+                  return Text(compactRupiah(value), style: TextStyle(fontSize: 11, color: colorScheme.onSurfaceVariant));
+                },
               ),
-            ]),
-        ],
-      ),
-    );
-  }
-}
-
-class _EmptyState extends StatelessWidget {
-  final ColorScheme colorScheme;
-  const _EmptyState({required this.colorScheme});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 12),
-      child: Column(
-        children: [
-          CircleAvatar(
-            radius: 36,
-            backgroundColor: colorScheme.primaryContainer,
-            child: Icon(Icons.candlestick_chart, size: 36, color: colorScheme.onPrimaryContainer),
+            ),
+            bottomTitles: AxisTitles(
+              sideTitles: SideTitles(
+                showTitles: true,
+                reservedSize: 22,
+                getTitlesWidget: (value, meta) {
+                  final i = value.toInt();
+                  if (i < 0 || i >= history.length) return const SizedBox.shrink();
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(shortMonths[history[i].$1.month - 1],
+                        style: TextStyle(fontSize: 11, color: colorScheme.onSurfaceVariant)),
+                  );
+                },
+              ),
+            ),
           ),
-          const SizedBox(height: 16),
-          const Text('Belum ada investasi', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-        ],
+          barTouchData: BarTouchData(
+            touchTooltipData: BarTouchTooltipData(
+              getTooltipColor: (_) => colorScheme.inverseSurface,
+              getTooltipItem: (group, _, rod, _) => BarTooltipItem(
+                formatRupiah(rod.toY),
+                TextStyle(color: colorScheme.onInverseSurface, fontSize: 11),
+              ),
+            ),
+          ),
+          barGroups: [
+            for (var i = 0; i < history.length; i++)
+              BarChartGroupData(x: i, barRods: [
+                BarChartRodData(
+                  toY: history[i].$2 < 0 ? 0 : history[i].$2 * grow,
+                  width: 18,
+                  color: i == history.length - 1 ? colorScheme.primary : colorScheme.primary.withValues(alpha: 0.4),
+                  borderRadius: const BorderRadius.vertical(top: Radius.circular(6)),
+                ),
+              ]),
+          ],
+        ),
+        duration: Duration.zero,
       ),
     );
   }
@@ -583,22 +410,15 @@ class InvestmentTile extends StatelessWidget {
     final inv = investment;
     final colorScheme = Theme.of(context).colorScheme;
     final kindColor = inv.isClosed ? colorScheme.outline : inv.kind.color;
-    return ListTile(
+    return EntryRow(
       onTap: () => Navigator.push(
         context,
         MaterialPageRoute(builder: (_) => InvestmentDetailScreen(investmentId: inv.id)),
       ),
-      leading: CircleAvatar(
-        backgroundColor: kindColor.withValues(alpha: 0.15),
-        child: Icon(inv.kind.icon, color: kindColor, size: 20),
-      ),
-      title: Text(inv.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Text(
-        inv.isClosed ? '${inv.kind.label} · Selesai' : '${inv.kind.label} · Modal ${formatRupiah(inv.netCapital)}',
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: const TextStyle(fontSize: 12),
-      ),
+      icon: inv.kind.icon,
+      color: kindColor,
+      title: inv.name,
+      subtitle: inv.isClosed ? '${inv.kind.label} · Selesai' : '${inv.kind.label} · Modal ${formatRupiah(inv.netCapital)}',
       trailing: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.end,
@@ -606,7 +426,6 @@ class InvestmentTile extends StatelessWidget {
           Text(
             inv.isClosed ? formatSignedRupiah(inv.profit) : formatRupiah(inv.currentValue),
             style: TextStyle(
-              fontWeight: FontWeight.bold,
               color: inv.isClosed ? profitColor(inv.profit) : null,
             ),
           ),
@@ -618,7 +437,7 @@ class InvestmentTile extends StatelessWidget {
               const SizedBox(width: 3),
               Text(
                 formatPercent(inv.profitPercent),
-                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: profitColor(inv.profit)),
+                style: TextStyle(fontSize: 12, color: profitColor(inv.profit)),
               ),
             ],
           ),

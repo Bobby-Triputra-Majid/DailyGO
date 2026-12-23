@@ -175,6 +175,14 @@ class HiveBoxes {
         isDefault: true,
       ),
       CategoryModel(
+        id: 'parkir',
+        name: 'Parkir',
+        type: TxType.expense,
+        colorValue: 0xFF455A64,
+        iconCodePoint: Icons.local_parking.codePoint,
+        isDefault: true,
+      ),
+      CategoryModel(
         id: 'makan',
         name: 'Makan',
         type: TxType.expense,

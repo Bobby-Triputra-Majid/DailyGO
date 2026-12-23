@@ -8,7 +8,7 @@ import '../providers/wallet_provider.dart';
 import '../utils/currency_formatter.dart';
 import '../utils/date_period.dart';
 import '../widgets/amount_field.dart';
-import '../widgets/wallet_dropdown.dart';
+import '../widgets/form_parts.dart';
 
 class DebtEntryScreen extends StatefulWidget {
   final String? initialName;
@@ -38,6 +38,14 @@ class _DebtEntryScreenState extends State<DebtEntryScreen> {
   bool get _isEdit => widget.existing != null;
 
   @override
+  void initState() {
+    super.initState();
+    for (final c in [_nameCtrl, _amountCtrl]) {
+      c.addListener(() => setState(() {}));
+    }
+  }
+
+  @override
   void dispose() {
     _nameCtrl.dispose();
     _amountCtrl.dispose();
@@ -47,134 +55,74 @@ class _DebtEntryScreenState extends State<DebtEntryScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
     final amount = parseFormattedAmount(_amountCtrl.text);
     final paid = widget.existing?.paidAmount ?? 0;
-    final belowPaid = amount > 0 && amount < paid;
-    final canSave = _nameCtrl.text.trim().isNotEmpty && amount > 0 && !belowPaid;
     final knownNames =
         (!_isEdit && widget.initialName == null) ? context.watch<AssetProvider>().knownPersonNames : const <String>[];
+    final isPiutang = _direction == DebtDirection.theyOweMe;
 
-    final title = _isEdit ? 'Edit Utang/Piutang' : (_direction == DebtDirection.theyOweMe ? 'Tambah Piutang' : 'Tambah Utang');
-
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(title),
-        actions: _isEdit
-            ? [
-                IconButton(
-                  icon: const Icon(Icons.delete_outline),
-                  onPressed: _confirmDelete,
-                ),
-              ]
-            : null,
+    return FormPage(
+      title: _isEdit ? 'Edit' : (isPiutang ? 'Piutang' : 'Utang'),
+      date: _date,
+      onDate: (d) => setState(() => _date = d),
+      actions: [
+        if (_isEdit)
+          IconButton(tooltip: 'Hapus', icon: const Icon(Icons.delete_outline), onPressed: _confirmDelete),
+      ],
+      bar: SaveBar(
+        problem: amount <= 0
+            ? 'Isi jumlah'
+            : amount < paid
+                ? 'Minimal ${formatRupiah(paid)} (sudah dibayar)'
+                : _nameCtrl.text.trim().isEmpty
+                    ? 'Isi nama orang'
+                    : null,
+        onSave: _save,
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          SegmentedButton<DebtDirection>(
-            segments: const [
-              ButtonSegment(value: DebtDirection.iOweThem, label: Text('Utang')),
-              ButtonSegment(value: DebtDirection.theyOweMe, label: Text('Piutang')),
-            ],
-            selected: {_direction},
-            // Payments already booked only make sense in the original direction.
-            onSelectionChanged: paid > 0 ? null : (s) => setState(() => _direction = s.first),
-          ),
-          const SizedBox(height: 20),
-          TextField(
-            controller: _nameCtrl,
-            decoration: const InputDecoration(labelText: 'Nama Orang'),
-            onChanged: (_) => setState(() {}),
-          ),
-          if (knownNames.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: knownNames
-                  .map((name) => ActionChip(
-                        label: Text(name),
-                        onPressed: () => setState(() => _nameCtrl.text = name),
-                      ))
-                  .toList(),
+      children: [
+        PillToggle<DebtDirection>(
+          options: const {DebtDirection.iOweThem: 'Utang', DebtDirection.theyOweMe: 'Piutang'},
+          value: _direction,
+          // Payments already booked only make sense in the original direction.
+          onChanged: paid > 0 ? null : (v) => setState(() => _direction = v),
+        ),
+        const SizedBox(height: 12),
+        // Lending takes money out of the dompet, borrowing brings it in.
+        AmountHero(label: 'Jumlah', color: isPiutang ? Colors.red : Colors.green, controller: _amountCtrl),
+        FormCard(
+          children: [
+            FormTextField(
+              label: 'Nama Orang',
+              controller: _nameCtrl,
+              textCapitalization: TextCapitalization.words,
             ),
-          ],
-          const SizedBox(height: 20),
-          AmountField(controller: _amountCtrl, label: 'Jumlah', onChanged: (_) => setState(() {})),
-          if (belowPaid)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Text(
-                'Minimal ${formatRupiah(paid)} (sudah dibayar)',
-                style: TextStyle(color: colorScheme.error, fontSize: 12),
-              ),
-            ),
-          // An old debt recorded before dompet tracking has no wallet
-          // transaction to move, so picking a dompet here would do nothing.
-          if (!_isEdit || widget.existing!.originTransactionId != null) ...[
-            const SizedBox(height: 20),
-            WalletDropdown(
-              wallets: context.watch<WalletProvider>().wallets,
-              value: _walletId,
-              label: _direction == DebtDirection.theyOweMe ? 'Diambil dari dompet' : 'Masuk ke dompet',
-              onChanged: (v) => setState(() => _walletId = v),
-            ),
-          ],
-          const SizedBox(height: 20),
-          InkWell(
-            onTap: _pickDate,
-            child: Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(border: Border.all(color: colorScheme.outlineVariant), borderRadius: BorderRadius.circular(14)),
-              child: Row(
+            if (knownNames.isNotEmpty)
+              Wrap(
+                spacing: 8,
                 children: [
-                  Icon(Icons.calendar_today, size: 16, color: colorScheme.onSurfaceVariant),
-                  const SizedBox(width: 10),
-                  Text(formatShortDate(_date)),
+                  for (final name in knownNames)
+                    ActionChip(
+                      label: Text(name),
+                      visualDensity: VisualDensity.compact,
+                      shape: const StadiumBorder(),
+                      onPressed: () => _nameCtrl.text = name,
+                    ),
                 ],
               ),
-            ),
-          ),
-          const SizedBox(height: 20),
-          TextField(
-            controller: _noteCtrl,
-            decoration: const InputDecoration(labelText: 'Catatan'),
-          ),
-          const SizedBox(height: 32),
-          FilledButton(
-            onPressed: canSave ? _submit : null,
-            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
-            child: const Text('Simpan'),
-          ),
-        ],
-      ),
+            // An old debt recorded before dompet tracking has no wallet
+            // transaction to move, so picking a dompet here would do nothing.
+            if (!_isEdit || widget.existing!.originTransactionId != null)
+              WalletRow(
+                label: isPiutang ? 'Dari dompet' : 'Masuk dompet',
+                wallets: context.watch<WalletProvider>().wallets,
+                value: _walletId,
+                onChanged: (v) => setState(() => _walletId = v),
+              ),
+            FormTextField(controller: _noteCtrl),
+          ],
+        ),
+      ],
     );
-  }
-
-  Future<void> _pickDate() async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _date,
-      firstDate: DateTime(2020),
-      lastDate: nowWib().add(const Duration(days: 1)),
-    );
-    if (picked != null) {
-      setState(() => _date = DateTime(picked.year, picked.month, picked.day, _date.hour, _date.minute));
-    }
-  }
-
-  /// Set while saving, so a double tap can't record the same thing twice.
-  bool _saving = false;
-
-  Future<void> _submit() async {
-    if (_saving) return;
-    _saving = true;
-    try {
-      await _save();
-    } finally {
-      _saving = false;
-    }
   }
 
   Future<void> _save() async {

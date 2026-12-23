@@ -4,11 +4,12 @@ import '../models/category_model.dart';
 import '../providers/asset_provider.dart';
 import '../providers/finance_provider.dart';
 import '../providers/investment_provider.dart';
-import '../utils/currency_formatter.dart';
 import '../utils/date_period.dart';
 import '../utils/grouping.dart';
 import '../widgets/gradient_stat_card.dart';
+import '../widgets/motion.dart';
 import '../widgets/period_selector.dart';
+import '../widgets/entry_list.dart';
 import '../widgets/transaction_tile.dart';
 import 'add_transaction_screen.dart';
 import 'grab_tab_screen.dart';
@@ -92,7 +93,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final tripCount = totalTrips(
         groupTransactions(allInRange.where((t) => t.groupLabel == tripGrabLabel && t.categoryId == 'grab').toList()));
     final grabExpenseTotal = allInRange
-        .where((t) => t.categoryId == 'bensin_grab' || (t.categoryId == 'makan' && t.groupLabel == tripGrabLabel))
+        .where((t) => isGrabRunningCost(t) || (t.categoryId == 'parkir' && t.groupLabel == tripGrabLabel))
         .fold(0.0, (s, t) => s + t.amount);
 
     final summaryTiles = <Widget>[];
@@ -101,7 +102,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         summaryTiles.add(_grabSummaryTile(
           icon: Icons.local_taxi,
           color: kStatIncomeColor,
-          title: 'Trip Grab',
+          title: 'Grab',
           subtitle: '$tripCount trip',
           amount: grabIncomeTotal,
           isIncome: true,
@@ -112,7 +113,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           icon: Icons.local_gas_station,
           color: kStatExpenseColor,
           title: 'Pengeluaran Grab',
-          subtitle: 'BBM + Makan',
+          subtitle: 'BBM, makan, parkir, servis',
           amount: grabExpenseTotal,
           isIncome: false,
         ));
@@ -150,10 +151,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton(
-        heroTag: 'fab_dashboard',
-        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AddTransactionScreen())),
-        child: const Icon(Icons.add),
+      floatingActionButton: PressScale(
+        child: FloatingActionButton(
+          heroTag: 'fab_dashboard',
+          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AddTransactionScreen())),
+          child: const Icon(Icons.add),
+        ),
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
@@ -199,61 +202,48 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     ],
             ),
             const SizedBox(height: 20),
-            _buildSearchBar(context),
-            const SizedBox(height: 12),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(_query.isEmpty ? 'Transaksi Terbaru' : 'Hasil Pencarian', style: Theme.of(context).textTheme.titleMedium),
-                if (_query.isEmpty)
-                  TextButton(
-                    onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const HistoryScreen())),
-                    child: const Text('Lihat Semua'),
-                  ),
-              ],
+            SearchField(controller: _searchCtrl, onChanged: (q) => setState(() => _query = q)),
+            const SizedBox(height: 8),
+            SectionTitle(
+              _query.isEmpty ? 'Transaksi Terbaru' : 'Hasil Pencarian',
+              action: _query.isNotEmpty
+                  ? null
+                  : TextButton(
+                      onPressed: () =>
+                          Navigator.push(context, MaterialPageRoute(builder: (_) => const HistoryScreen())),
+                      child: const Text('Lihat Semua'),
+                    ),
             ),
-            if (recent.isEmpty && summaryTiles.isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 24),
-                child: Center(
-                  child: Text(
-                    _query.isEmpty ? 'Belum ada transaksi' : 'Tidak ada catatan yang cocok',
-                    style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
-                  ),
-                ),
-              )
-            else
-              Card(
-                margin: EdgeInsets.zero,
-                child: Column(
-                  children: [
-                    ...recent.map((e) => TransactionTile(
-                          entry: e,
-                          categoryResolver: provider.categoryById,
-                          onTap: () => Navigator.push(
-                            context,
-                            MaterialPageRoute(builder: (_) => AddTransactionScreen(existing: e.primary)),
+            SmoothSwap(
+              id: (range.start, _periodType),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (recent.isEmpty && summaryTiles.isEmpty)
+                    EmptyNote(_query.isEmpty ? 'Belum ada transaksi' : 'Tidak ada catatan yang cocok'),
+                  if (recent.isNotEmpty)
+                    EntryCard(
+                      children: [
+                        for (final e in recent)
+                          TransactionTile(
+                            entry: e,
+                            categoryResolver: provider.categoryById,
+                            onTap: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(builder: (_) => AddTransactionScreen(existing: e.primary)),
+                            ),
+                            onDelete: () => _confirmDelete(context, provider, e),
                           ),
-                          onDelete: () => _confirmDelete(context, provider, e),
-                        )),
-                    if (summaryTiles.isNotEmpty) ...[
-                      if (recent.isNotEmpty) const Divider(height: 1),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                        child: Text(
-                          'Aktivitas Grab',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: Theme.of(context).colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ),
-                      ...summaryTiles,
-                    ],
+                      ],
+                    ),
+                  if (summaryTiles.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    const SectionTitle('Aktivitas Grab'),
+                    EntryCard(children: summaryTiles),
                   ],
-                ),
+                ],
               ),
+            ),
         ],
       ),
     );
@@ -291,42 +281,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
     required double amount,
     required bool isIncome,
   }) {
-    return ListTile(
+    return EntryRow(
       onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const GrabTabScreen())),
-      leading: CircleAvatar(
-        backgroundColor: color.withOpacity(0.15),
-        child: Icon(icon, color: color, size: 20),
-      ),
-      title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
-      trailing: Text(
-        '${isIncome ? '+' : '-'}${formatRupiah(amount)}',
-        style: TextStyle(
-          color: isIncome ? Colors.green.shade700 : Colors.red.shade700,
-          fontWeight: FontWeight.bold,
-        ),
-      ),
+      icon: icon,
+      color: color,
+      title: title,
+      subtitle: subtitle,
+      trailing: SignedAmount(amount: amount, isIncome: isIncome),
     );
   }
-
-  Widget _buildSearchBar(BuildContext context) {
-    return TextField(
-      controller: _searchCtrl,
-      onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
-      decoration: InputDecoration(
-        hintText: 'Cari',
-        prefixIcon: const Icon(Icons.search),
-        suffixIcon: _query.isEmpty
-            ? null
-            : IconButton(
-                icon: const Icon(Icons.close),
-                onPressed: () => setState(() {
-                  _searchCtrl.clear();
-                  _query = '';
-                }),
-              ),
-      ),
-    );
-  }
-
 }

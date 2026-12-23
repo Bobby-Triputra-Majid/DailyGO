@@ -1,6 +1,7 @@
-import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import '../data/hive_boxes.dart';
 import '../models/category_model.dart';
+import '../models/food_order.dart';
 import '../models/transaction_model.dart';
 import '../models/wallet_model.dart';
 import '../utils/date_period.dart';
@@ -131,6 +132,61 @@ class FinanceProvider extends ChangeNotifier {
       sum += t.type == TxType.income ? t.amount : -t.amount;
     }
     return sum;
+  }
+
+  /// What was really earned and spent during [range], by category and
+  /// biggest first. Money lent, borrowed and paid back is neither, so it's
+  /// only in [debts], as one net change: lending 100.000 and getting it back
+  /// leaves nothing. [others] is the same for titipan and investments.
+  ///
+  /// [opening] + income - expense + [debts] + [others] is always the Saldo
+  /// at the end of [range]; dompet-to-dompet transfers cancel out.
+  ({
+    List<(CategoryModel, double)> income,
+    List<(CategoryModel, double)> expense,
+    double opening,
+    double debts,
+    double others,
+  }) cashFlow(PeriodRange range) {
+    const debtCategories = {'piutang_keluar', 'piutang_lunas', 'utang_masuk', 'bayar_utang'};
+    final totals = {TxType.income: <String, double>{}, TxType.expense: <String, double>{}};
+    var opening = 0.0, debts = 0.0, others = 0.0;
+    for (final t in allTransactions) {
+      final change = t.type == TxType.income ? t.amount : -t.amount;
+      if (t.date.isBefore(range.start)) {
+        opening += change;
+      } else if (!range.contains(t.date)) {
+        continue;
+      } else if (debtCategories.contains(t.categoryId)) {
+        debts += change;
+      } else if (t.isTransfer) {
+        others += change;
+      } else {
+        totals[t.type]!.update(t.categoryId, (v) => v + t.amount, ifAbsent: () => t.amount);
+      }
+    }
+    List<(CategoryModel, double)> list(TxType type) => [
+          for (final e in totals[type]!.entries)
+            (
+              // Still counted when its category is gone.
+              categoryById(e.key) ??
+                  CategoryModel(
+                    id: e.key,
+                    name: 'Tanpa Kategori',
+                    type: type,
+                    colorValue: 0xFF607D8B,
+                    iconCodePoint: Icons.help_outline.codePoint,
+                  ),
+              e.value,
+            ),
+        ]..sort((a, b) => b.$2.compareTo(a.$2));
+    return (
+      income: list(TxType.income),
+      expense: list(TxType.expense),
+      opening: opening,
+      debts: debts,
+      others: others,
+    );
   }
 
   Map<CategoryModel, double> categoryBreakdown(PeriodRange range, TxType type, {String? excludeGroupLabel}) {
@@ -595,6 +651,97 @@ class FinanceProvider extends ChangeNotifier {
     return gid;
   }
 
+  /// Records (or, with [groupId], replaces) a GrabFood trip as one entry.
+  ///
+  /// - The payout lands in Saldo Grab as income, whatever the customers'
+  ///   payment method.
+  /// - A cash customer's bill is taken from Saldo Grab and collected in
+  ///   hand, so it's a transfer, never income or expense. Extra cash is a
+  ///   tip; missing cash is a loss.
+  /// - Parking paid back by Grab is a transfer too (cash out, Saldo Grab
+  ///   in) and paid back in cash cancels out. Whatever wasn't paid back
+  ///   is an expense; anything paid back on top counts as Grab income.
+  /// - Coins split off the cash go to the Logam/Gopek dompets.
+  Future<String> saveGrabFood({
+    String? groupId,
+    required FoodOrder order,
+    required DateTime date,
+    String? note,
+  }) async {
+    final gid = groupId ?? generateId();
+    final oldIds = groupId == null
+        ? const <String>[]
+        : HiveBoxes.transactions.values.where((t) => t.groupId == groupId).map((t) => t.id).toList();
+
+    final rows = <TransactionModel>[];
+    void add(TxType type, double amount, String categoryId, String walletId, String rowNote, {bool transfer = false}) {
+      if (amount <= 0) return;
+      rows.add(TransactionModel(
+        id: generateId(),
+        type: type,
+        amount: amount,
+        categoryId: categoryId,
+        date: date,
+        note: rowNote,
+        groupId: gid,
+        groupLabel: 'Trip Grab',
+        walletId: walletId,
+        isTransfer: transfer,
+      ));
+    }
+
+    final cashCount = order.deliveries.where((d) => d.isCash).length;
+    rows.add(TransactionModel(
+      id: generateId(),
+      type: TxType.income,
+      amount: order.ongkos,
+      categoryId: 'grab',
+      date: date,
+      note: note,
+      groupId: gid,
+      groupLabel: 'Trip Grab',
+      walletId: kWalletSaldoGrab,
+      // Null when the deliveries mix cash and non-cash.
+      isCash: cashCount == 0 ? false : (cashCount == order.deliveries.length ? true : null),
+      billedAmount: order.ongkos,
+      receivedAmount: order.ongkos,
+      tripCount: order.deliveries.length,
+      foodData: order.encode(),
+    ));
+
+    const billNote = 'Tagihan GrabFood tunai';
+    final collected = order.billedCash - order.shortage;
+    add(TxType.expense, collected, 'transfer', kWalletSaldoGrab, billNote, transfer: true);
+    add(TxType.income, collected, 'transfer', kWalletCash, billNote, transfer: true);
+    add(TxType.expense, order.shortage, 'biaya_admin', kWalletSaldoGrab, 'Kurang bayar customer GrabFood');
+    add(TxType.income, order.cashTip, 'tip', kWalletCash, 'Tip tunai GrabFood');
+    add(TxType.income, order.appTip, 'tip', kWalletSaldoGrab, 'Tip GrabFood');
+    final fromSistem = order.parkirBy == ParkirReimburse.sistem;
+    if (fromSistem) {
+      const parkirNote = 'Parkir GrabFood diganti sistem';
+      final moved = order.parkirFromSistem - order.parkirSurplus;
+      add(TxType.expense, moved, 'transfer', kWalletCash, parkirNote, transfer: true);
+      add(TxType.income, moved, 'transfer', kWalletSaldoGrab, parkirNote, transfer: true);
+    }
+    add(TxType.income, order.parkirSurplus, 'grab', fromSistem ? kWalletSaldoGrab : kWalletCash,
+        'Lebihan parkir GrabFood');
+    add(TxType.expense, order.parkirCost, 'parkir', kWalletCash, 'Parkir GrabFood');
+    for (final (amount, walletId, coinNote) in [
+      (order.logam, kWalletLogam, 'Pisahkan uang logam dari GrabFood'),
+      (order.gopek, kWalletGopek, 'Pisahkan uang gopek dari GrabFood'),
+    ]) {
+      add(TxType.expense, amount, 'transfer', kWalletCash, coinNote, transfer: true);
+      add(TxType.income, amount, 'transfer', walletId, coinNote, transfer: true);
+    }
+
+    // New rows first, so a failed write never loses the old entry.
+    await HiveBoxes.transactions.putAll({for (final r in rows) r.id: r});
+    await HiveBoxes.transactions.deleteAll(oldIds);
+    _sortedTransactionsCache = null;
+    notifyListeners();
+    return gid;
+  }
+
   /// Moves money between two dompets — e.g. "Tarik Saldo Grab" to a bank
   /// account. Both legs move the same [amount] (so the transfer itself
   /// never creates or destroys money) and are tagged [isTransfer] so they
@@ -797,8 +944,15 @@ class FinanceProvider extends ChangeNotifier {
     return HiveBoxes.transactions.values.any((t) => t.categoryId == categoryId);
   }
 
+  Future<void> setCategoryHidden(CategoryModel cat, bool hidden) {
+    cat.isHidden = hidden;
+    return updateCategory(cat);
+  }
+
+  /// Only for categories the user made and no transaction uses; the rest
+  /// can be switched off with [setCategoryHidden].
   Future<bool> deleteCategory(String id) async {
-    if (categoryInUse(id)) return false;
+    if ((categoryById(id)?.isDefault ?? true) || categoryInUse(id)) return false;
     await HiveBoxes.categories.delete(id);
     notifyListeners();
     return true;

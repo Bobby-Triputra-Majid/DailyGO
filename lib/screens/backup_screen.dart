@@ -10,6 +10,7 @@ import '../providers/investment_provider.dart';
 import '../providers/titipan_provider.dart';
 import '../providers/wallet_provider.dart';
 import '../utils/backup_service.dart';
+import '../widgets/entry_list.dart';
 
 class BackupScreen extends StatefulWidget {
   const BackupScreen({super.key});
@@ -23,29 +24,31 @@ class _BackupScreenState extends State<BackupScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final trailing = _busy
+        ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+        : const Icon(Icons.chevron_right);
     return Scaffold(
-      appBar: AppBar(title: const Text('Backup & Pulihkan Data')),
+      appBar: AppBar(title: const Text('Backup & Pulihkan')),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          Card(
-            margin: EdgeInsets.zero,
-            child: ListTile(
-              leading: const Icon(Icons.upload_outlined),
-              title: const Text('Backup Data'),
-              trailing: _busy ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.chevron_right),
-              onTap: _busy ? null : _export,
-            ),
-          ),
-          const SizedBox(height: 12),
-          Card(
-            margin: EdgeInsets.zero,
-            child: ListTile(
-              leading: const Icon(Icons.download_outlined),
-              title: const Text('Pulihkan Data'),
-              trailing: _busy ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.chevron_right),
-              onTap: _busy ? null : _import,
-            ),
+          EntryCard(
+            children: [
+              EntryRow(
+                icon: Icons.upload_outlined,
+                color: Colors.blue,
+                title: 'Backup Data',
+                trailing: trailing,
+                onTap: _busy ? null : _export,
+              ),
+              EntryRow(
+                icon: Icons.download_outlined,
+                color: Colors.teal,
+                title: 'Pulihkan Data',
+                trailing: trailing,
+                onTap: _busy ? null : _import,
+              ),
+            ],
           ),
         ],
       ),

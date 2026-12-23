@@ -10,6 +10,10 @@ class CategoryModel extends HiveObject {
   int iconCodePoint;
   bool isDefault;
 
+  /// Switched off in Pengaturan: no longer offered for new transactions,
+  /// while the ones already using it keep it.
+  bool isHidden;
+
   CategoryModel({
     required this.id,
     required this.name,
@@ -17,6 +21,7 @@ class CategoryModel extends HiveObject {
     required this.colorValue,
     required this.iconCodePoint,
     this.isDefault = false,
+    this.isHidden = false,
   });
 }
 
@@ -37,13 +42,14 @@ class CategoryModelAdapter extends TypeAdapter<CategoryModel> {
       colorValue: fields[3] as int,
       iconCodePoint: fields[4] as int,
       isDefault: fields[5] as bool,
+      isHidden: fields[6] as bool? ?? false,
     );
   }
 
   @override
   void write(BinaryWriter writer, CategoryModel obj) {
     writer
-      ..writeByte(6)
+      ..writeByte(7)
       ..writeByte(0)
       ..write(obj.id)
       ..writeByte(1)
@@ -55,6 +61,8 @@ class CategoryModelAdapter extends TypeAdapter<CategoryModel> {
       ..writeByte(4)
       ..write(obj.iconCodePoint)
       ..writeByte(5)
-      ..write(obj.isDefault);
+      ..write(obj.isDefault)
+      ..writeByte(6)
+      ..write(obj.isHidden);
   }
 }

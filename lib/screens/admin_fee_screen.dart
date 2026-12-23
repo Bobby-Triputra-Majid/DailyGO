@@ -3,6 +3,8 @@ import 'package:provider/provider.dart';
 import '../providers/wallet_provider.dart';
 import '../utils/currency_formatter.dart';
 import '../widgets/amount_field.dart';
+import '../widgets/entry_list.dart';
+import '../widgets/motion.dart';
 
 /// Default admin fees per dompet pair (e.g. Bank -> OVO always costs
 /// Rp1.000, Saldo Grab -> Bank costs Rp500) — Transfer looks one up
@@ -17,9 +19,11 @@ class AdminFeeScreen extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Biaya Admin Transfer')),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () => _editRoute(context, walletProvider),
-        child: const Icon(Icons.add),
+      floatingActionButton: PressScale(
+        child: FloatingActionButton(
+          onPressed: () => _editRoute(context, walletProvider),
+          child: const Icon(Icons.add),
+        ),
       ),
       body: routes.isEmpty
           ? Center(
@@ -34,24 +38,25 @@ class AdminFeeScreen extends StatelessWidget {
             )
           : ListView(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
-              children: routes.map((r) {
-                final fromName = walletProvider.byId(r.$1)?.name ?? r.$1;
-                final toName = walletProvider.byId(r.$2)?.name ?? r.$2;
-                return Card(
-                  margin: const EdgeInsets.only(bottom: 10),
-                  child: ListTile(
-                    leading: const Icon(Icons.call_made),
-                    title: Text('$fromName → $toName'),
-                    subtitle: Text('Rp${formatPlainThousands(r.$3)} / transfer'),
-                    trailing: IconButton(
-                      tooltip: 'Hapus',
-                      icon: const Icon(Icons.delete_outline, color: Colors.red),
-                      onPressed: () => walletProvider.setAdminFeeFor(r.$1, r.$2, 0),
-                    ),
-                    onTap: () => _editRoute(context, walletProvider, existing: r),
-                  ),
-                );
-              }).toList(),
+              children: [
+                EntryCard(
+                  children: [
+                    for (final r in routes)
+                      EntryRow(
+                        icon: Icons.swap_horiz,
+                        color: Colors.indigo,
+                        title: '${walletProvider.byId(r.$1)?.name ?? r.$1} → ${walletProvider.byId(r.$2)?.name ?? r.$2}',
+                        subtitle: 'Rp${formatPlainThousands(r.$3)} / transfer',
+                        trailing: IconButton(
+                          tooltip: 'Hapus',
+                          icon: const Icon(Icons.delete_outline, color: Colors.red),
+                          onPressed: () => walletProvider.setAdminFeeFor(r.$1, r.$2, 0),
+                        ),
+                        onTap: () => _editRoute(context, walletProvider, existing: r),
+                      ),
+                  ],
+                ),
+              ],
             ),
     );
   }
@@ -77,7 +82,7 @@ class AdminFeeScreen extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Dari Dompet', style: TextStyle(fontWeight: FontWeight.w600)),
+                const Text('Dari Dompet'),
                 const SizedBox(height: 6),
                 DropdownButtonFormField<String>(
                   initialValue: wallets.any((w) => w.id == fromId) ? fromId : null,
@@ -85,7 +90,7 @@ class AdminFeeScreen extends StatelessWidget {
                   onChanged: (v) => setState(() => fromId = v ?? fromId),
                 ),
                 const SizedBox(height: 14),
-                const Text('Ke Dompet', style: TextStyle(fontWeight: FontWeight.w600)),
+                const Text('Ke Dompet'),
                 const SizedBox(height: 6),
                 DropdownButtonFormField<String>(
                   initialValue: wallets.any((w) => w.id == toId) ? toId : null,

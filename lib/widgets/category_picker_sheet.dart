@@ -23,7 +23,10 @@ class CategoryPickerSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<FinanceProvider>();
-    final cats = provider.categoriesOfType(type).where((c) => !kSystemCategoryIds.contains(c.id)).toList();
+    final cats = provider
+        .categoriesOfType(type)
+        .where((c) => !c.isHidden && !kSystemCategoryIds.contains(c.id))
+        .toList();
 
     return SafeArea(
       child: Padding(
@@ -89,7 +92,7 @@ class CategoryPickerSheet extends StatelessWidget {
                 }
               },
               icon: const Icon(Icons.add),
-              label: const Text('Tambah Kategori Baru'),
+              label: const Text('Tambah Kategori'),
             ),
           ],
         ),

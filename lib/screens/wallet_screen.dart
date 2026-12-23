@@ -7,8 +7,11 @@ import '../providers/finance_provider.dart';
 import '../providers/wallet_provider.dart';
 import '../utils/currency_formatter.dart';
 import '../utils/grouping.dart';
+import '../widgets/entry_list.dart';
+import '../widgets/gradient_stat_card.dart';
 import '../widgets/transaction_tile.dart';
 import 'wallet_transfer_screen.dart';
+import '../widgets/motion.dart';
 
 /// Lists every dompet and its balance, with a generic manual transfer
 /// between any two dompets (also used for "Tarik Saldo Grab", by picking
@@ -25,7 +28,6 @@ class WalletScreen extends StatelessWidget {
     context.watch<FinanceProvider>();
     final wallets = walletProvider.wallets;
     final total = wallets.fold(0.0, (s, w) => s + walletProvider.balanceFor(w.id));
-    final colorScheme = Theme.of(context).colorScheme;
 
     return Scaffold(
       appBar: AppBar(
@@ -38,16 +40,18 @@ class WalletScreen extends StatelessWidget {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        heroTag: 'fab_wallet_transfer',
-        icon: const Icon(Icons.swap_horiz),
-        label: const Text('Transfer'),
-        onPressed: () => Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (_) => WalletTransferScreen(
-              fromWalletId: kWalletCash,
-              toWalletId: kWalletBank,
+      floatingActionButton: PressScale(
+        child: FloatingActionButton.extended(
+          heroTag: 'fab_wallet_transfer',
+          icon: const Icon(Icons.swap_horiz),
+          label: const Text('Transfer'),
+          onPressed: () => Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => WalletTransferScreen(
+                fromWalletId: kWalletCash,
+                toWalletId: kWalletBank,
+              ),
             ),
           ),
         ),
@@ -55,26 +59,9 @@ class WalletScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
         children: [
-          Container(
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(colors: [colorScheme.primary, colorScheme.primary.withOpacity(0.8)]),
-              borderRadius: BorderRadius.circular(18),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Total Semua Dompet', style: TextStyle(color: Colors.white.withOpacity(0.85), fontSize: 13)),
-                const SizedBox(height: 6),
-                Text(
-                  formatRupiah(total),
-                  style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 20),
-          ...wallets.map((w) => _WalletCard(wallet: w)),
+          GradientStatCard(title: 'Total Dompet', mainValue: total, subtitle: '${wallets.length} dompet'),
+          const SizedBox(height: 16),
+          EntryCard(children: [for (final w in wallets) _WalletRow(wallet: w)]),
         ],
       ),
     );
@@ -102,9 +89,9 @@ class WalletScreen extends StatelessWidget {
   }
 }
 
-class _WalletCard extends StatelessWidget {
+class _WalletRow extends StatelessWidget {
   final WalletModel wallet;
-  const _WalletCard({required this.wallet});
+  const _WalletRow({required this.wallet});
 
   @override
   Widget build(BuildContext context) {
@@ -112,22 +99,19 @@ class _WalletCard extends StatelessWidget {
     final balance = walletProvider.balanceFor(wallet.id);
     final colorScheme = Theme.of(context).colorScheme;
 
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: ListTile(
-        leading: GestureDetector(
-          onTap: () => _showWalletOptions(context, walletProvider),
-          child: _buildAvatar(colorScheme),
-        ),
-        title: Text(wallet.name),
-        trailing: Text(
-          formatRupiah(balance),
-          style: TextStyle(
-            fontWeight: FontWeight.bold,
-            color: balance < 0 ? Colors.red.shade700 : colorScheme.onSurface,
-          ),
-        ),
-        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => _WalletHistoryScreen(wallet: wallet))),
+    return EntryRow(
+      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => _WalletHistoryScreen(wallet: wallet))),
+      onLongPress: () => _showWalletOptions(context, walletProvider),
+      icon: _iconFor(wallet.id),
+      color: colorScheme.primary,
+      leading: GestureDetector(
+        onTap: () => _showWalletOptions(context, walletProvider),
+        child: _buildAvatar(colorScheme),
+      ),
+      title: wallet.name,
+      trailing: Text(
+        formatRupiah(balance),
+        style: TextStyle(fontSize: 15, color: balance < 0 ? Colors.red.shade700 : colorScheme.onSurface),
       ),
     );
   }
@@ -137,21 +121,19 @@ class _WalletCard extends StatelessWidget {
     if (path != null && File(path).existsSync()) {
       // BoxFit.contain (not CircleAvatar's own cover-and-crop) so a
       // rectangular/non-square logo always shows in full instead of
-      // having its edges cut off to fill the circle.
-      return ClipOval(
+      // having its edges cut off to fill the shape.
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(13),
         child: Container(
-          width: 40,
-          height: 40,
+          width: 42,
+          height: 42,
           color: colorScheme.primaryContainer,
           padding: const EdgeInsets.all(4),
           child: Image.file(File(path), fit: BoxFit.contain),
         ),
       );
     }
-    return CircleAvatar(
-      backgroundColor: colorScheme.primaryContainer,
-      child: Icon(_iconFor(wallet.id), color: colorScheme.onPrimaryContainer),
-    );
+    return TintedIcon(_iconFor(wallet.id), colorScheme.primary);
   }
 
   void _showWalletOptions(BuildContext context, WalletProvider walletProvider) {
@@ -169,7 +151,7 @@ class _WalletCard extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
-              title: Text(wallet.name, style: const TextStyle(fontWeight: FontWeight.bold)),
+              title: Text(wallet.name),
             ),
             ListTile(
               leading: const Icon(Icons.drive_file_rename_outline),
@@ -203,7 +185,7 @@ class _WalletCard extends StatelessWidget {
                   ? null
                   : Text(
                       wallet.isDefault ? 'Dompet bawaan' : 'Masih ada transaksi',
-                      style: const TextStyle(fontSize: 11.5),
+                      style: const TextStyle(fontSize: 12),
                     ),
               onTap: canDelete
                   ? () {
@@ -298,32 +280,17 @@ class _WalletHistoryScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: [
-          Center(
-            child: Column(
-              children: [
-                Text('Saldo', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
-                const SizedBox(height: 4),
-                Text(formatRupiah(balance), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
-              ],
-            ),
-          ),
+          GradientStatCard(title: 'Saldo', mainValue: balance),
           const SizedBox(height: 20),
           if (entries.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 24),
-              child: Center(
-                child: Text('Belum ada riwayat', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
-              ),
-            )
+            const EmptyNote('Belum ada riwayat')
           else
-            Card(
-              margin: EdgeInsets.zero,
-              child: Column(
-                children: entries
-                    .map((e) => TransactionTile(entry: e, categoryResolver: financeProvider.categoryById))
-                    .toList(),
+            for (final day in splitByDay(entries))
+              DaySection(
+                entries: day,
+                tile: (e) =>
+                    TransactionTile(entry: e, showDate: false, categoryResolver: financeProvider.categoryById),
               ),
-            ),
         ],
       ),
     );

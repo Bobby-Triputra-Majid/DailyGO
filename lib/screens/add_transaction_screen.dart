@@ -13,6 +13,7 @@ import '../utils/date_period.dart';
 import '../utils/icon_catalog.dart';
 import '../widgets/amount_field.dart';
 import '../widgets/category_picker_sheet.dart';
+import '../widgets/form_parts.dart';
 
 class AddTransactionScreen extends StatefulWidget {
   final TransactionModel? existing;
@@ -71,6 +72,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
     _isTitipan = _isTitipanTx(e) || (e == null && widget.initialTitipan);
     _wasTitipan = _isTitipanTx(e);
     if (e == null && widget.initialTitipan) _type = TxType.income;
+    _amountCtrl.addListener(() => setState(() {}));
   }
 
   @override
@@ -92,187 +94,131 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
     // A utang/piutang payment keeps its type and category, or the debt it
     // pays off would no longer make sense.
     final isPayment = isEdit && context.read<AssetProvider>().debtForPayment(widget.existing!.id) != null;
-    final colorScheme = Theme.of(context).colorScheme;
+    final scheme = Theme.of(context).colorScheme;
+    final wallets = context.watch<WalletProvider>().wallets;
+    if (!wallets.any((w) => w.id == _walletId) && wallets.isNotEmpty) _walletId = wallets.first.id;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(isEdit ? 'Edit Transaksi' : 'Transaksi Baru'),
-        actions: isEdit
-            ? [
-                IconButton(
-                  icon: const Icon(Icons.delete_outline),
-                  onPressed: () => _confirmDelete(context, provider),
-                ),
-              ]
-            : null,
+    return FormPage(
+      title: isEdit ? 'Edit' : 'Transaksi',
+      date: _date,
+      onDate: (d) => setState(() => _date = d),
+      actions: [
+        if (isEdit)
+          IconButton(
+            tooltip: 'Hapus',
+            icon: const Icon(Icons.delete_outline),
+            onPressed: () => _confirmDelete(context, provider),
+          ),
+      ],
+      bar: SaveBar(
+        problem: parseFormattedAmount(_amountCtrl.text) <= 0
+            ? 'Isi jumlah'
+            : (!_isTitipan && _category == null ? 'Pilih kategori' : null),
+        onSave: () => _save(context, provider),
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          SegmentedButton<TxType>(
-            segments: const [
-              ButtonSegment(value: TxType.income, label: Text('Pemasukan'), icon: Icon(Icons.arrow_downward)),
-              ButtonSegment(value: TxType.expense, label: Text('Pengeluaran'), icon: Icon(Icons.arrow_upward)),
-            ],
-            selected: {_type},
-            onSelectionChanged: isPayment ? null : (s) => setState(() {
-              _type = s.first;
-              _category = null;
-              // A new titipan always starts as money coming in; passing
-              // it on is done from the Titipan list ("Sudah di-TF").
-              if (!isEdit && _type == TxType.expense) _isTitipan = false;
-            }),
-          ),
-          const SizedBox(height: 20),
-          AmountField(controller: _amountCtrl, label: 'Jumlah'),
-          // Only for editing titipan rows recorded earlier.
-          if (_wasTitipan) ...[
-          const SizedBox(height: 12),
-          Container(
-            decoration: BoxDecoration(
-              color: _isTitipan ? colorScheme.secondaryContainer : null,
-              border: Border.all(color: _isTitipan ? Colors.transparent : colorScheme.outlineVariant),
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: SwitchListTile(
-              value: _isTitipan,
-              onChanged: (v) => setState(() => _isTitipan = v),
-              secondary: Icon(_type == TxType.income ? Icons.move_to_inbox : Icons.outbox),
-              title: const Text('Titipan'),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-            ),
-          ),
-          ],
-          if (_isTitipan && !isEdit) ...[
-            const SizedBox(height: 16),
-            Autocomplete<String>(
-              optionsBuilder: (v) {
-                final q = v.text.trim().toLowerCase();
-                final names = context.read<TitipanProvider>().knownNames;
-                return q.isEmpty ? names : names.where((n) => n.toLowerCase().contains(q));
-              },
-              fieldViewBuilder: (context, ctrl, focus, onSubmit) {
-                _personCtrl = ctrl;
-                return TextField(
-                  controller: ctrl,
-                  focusNode: focus,
-                  textCapitalization: TextCapitalization.words,
-                  decoration: const InputDecoration(
-                    labelText: 'Nama Penitip',
-                    prefixIcon: Icon(Icons.person_outline),
+      children: [
+        PillToggle<TxType>(
+          options: const {TxType.income: 'Pemasukan', TxType.expense: 'Pengeluaran'},
+          value: _type,
+          onChanged: isPayment
+              ? null
+              : (type) {
+                  if (type == _type) return;
+                  setState(() {
+                    _type = type;
+                    _category = null;
+                    // A new titipan always starts as money coming in; passing
+                    // it on is done from the Titipan list ("Sudah di-TF").
+                    if (!isEdit && _type == TxType.expense) _isTitipan = false;
+                  });
+                },
+        ),
+        const SizedBox(height: 12),
+        AmountHero(
+          label: 'Jumlah',
+          color: _type == TxType.income ? Colors.green : Colors.red,
+          controller: _amountCtrl,
+        ),
+        FormCard(
+          children: [
+            // Only for editing titipan rows recorded earlier.
+            if (_wasTitipan)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                value: _isTitipan,
+                onChanged: (v) => setState(() => _isTitipan = v),
+                title: const Text('Titipan', style: TextStyle(fontSize: 15)),
+              ),
+            if (_isTitipan && !isEdit)
+              Autocomplete<String>(
+                optionsBuilder: (v) {
+                  final q = v.text.trim().toLowerCase();
+                  final names = context.read<TitipanProvider>().knownNames;
+                  return q.isEmpty ? names : names.where((n) => n.toLowerCase().contains(q));
+                },
+                fieldViewBuilder: (context, ctrl, focus, onSubmit) {
+                  _personCtrl = ctrl;
+                  return FormTextField(
+                    label: 'Nama Penitip',
+                    controller: ctrl,
+                    focusNode: focus,
+                    textCapitalization: TextCapitalization.words,
+                  );
+                },
+              ),
+            if (!_isTitipan)
+              InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: isPayment
+                    ? null
+                    : () async {
+                        dropFocus(context);
+                        final cat = await showCategoryPicker(context, _type);
+                        if (cat != null) setState(() => _category = cat);
+                      },
+                child: SizedBox(
+                  height: 48,
+                  child: Row(
+                    children: [
+                      const Text('Kategori', style: TextStyle(fontSize: 15)),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            if (_category != null) ...[
+                              Icon(
+                                iconFromCodePoint(_category!.iconCodePoint),
+                                size: 18,
+                                color: Color(_category!.colorValue),
+                              ),
+                              const SizedBox(width: 8),
+                            ],
+                            Flexible(
+                              child: Text(
+                                _category?.name ?? 'Pilih',
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  color: _category == null ? scheme.outline : null,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Icon(Icons.chevron_right, size: 22, color: scheme.onSurfaceVariant),
+                    ],
                   ),
-                );
-              },
-            ),
-          ],
-          if (!_isTitipan) ...[
-          const SizedBox(height: 20),
-          const Text('Kategori', style: TextStyle(fontWeight: FontWeight.w600)),
-          const SizedBox(height: 8),
-          InkWell(
-            onTap: isPayment ? null : () async {
-              final cat = await showCategoryPicker(context, _type);
-              if (cat != null) setState(() => _category = cat);
-            },
-            child: Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(border: Border.all(color: colorScheme.outlineVariant), borderRadius: BorderRadius.circular(14)),
-              child: Row(
-                children: [
-                  if (_category != null) ...[
-                    CircleAvatar(
-                      radius: 16,
-                      backgroundColor: Color(_category!.colorValue).withOpacity(0.15),
-                      child: Icon(iconFromCodePoint(_category!.iconCodePoint), size: 16, color: Color(_category!.colorValue)),
-                    ),
-                    const SizedBox(width: 10),
-                    Text(_category!.name),
-                  ] else
-                    Text('Pilih kategori', style: TextStyle(color: colorScheme.onSurfaceVariant)),
-                  const Spacer(),
-                  Icon(Icons.chevron_right, color: colorScheme.onSurfaceVariant),
-                ],
-              ),
-            ),
-          ),
-          ],
-          const SizedBox(height: 20),
-          const Text('Dompet', style: TextStyle(fontWeight: FontWeight.w600)),
-          const SizedBox(height: 8),
-          Consumer<WalletProvider>(
-            builder: (context, walletProvider, _) {
-              final wallets = walletProvider.wallets;
-              if (!wallets.any((w) => w.id == _walletId) && wallets.isNotEmpty) {
-                _walletId = wallets.first.id;
-              }
-              return DropdownButtonFormField<String>(
-                value: _walletId,
-                decoration: InputDecoration(
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
                 ),
-                items: wallets.map((w) => DropdownMenuItem(value: w.id, child: Text(w.name))).toList(),
-                onChanged: (v) => setState(() => _walletId = v ?? _walletId),
-              );
-            },
-          ),
-          const SizedBox(height: 20),
-          const Text('Tanggal', style: TextStyle(fontWeight: FontWeight.w600)),
-          const SizedBox(height: 8),
-          InkWell(
-            onTap: _pickDate,
-            child: Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(border: Border.all(color: colorScheme.outlineVariant), borderRadius: BorderRadius.circular(14)),
-              child: Row(
-                children: [
-                  Text(formatShortDate(_date)),
-                  const Spacer(),
-                  Icon(Icons.calendar_today, size: 18, color: colorScheme.onSurfaceVariant),
-                ],
               ),
-            ),
-          ),
-          const SizedBox(height: 20),
-          TextField(
-            controller: _noteCtrl,
-            decoration: const InputDecoration(labelText: 'Catatan'),
-            maxLines: 2,
-          ),
-          const SizedBox(height: 32),
-          FilledButton(
-            onPressed: () => _submit(context, provider),
-            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
-            child: Text(isEdit ? 'Simpan Perubahan' : 'Simpan Transaksi'),
-          ),
-        ],
-      ),
+            WalletRow(wallets: wallets, value: _walletId, onChanged: (v) => setState(() => _walletId = v)),
+            FormTextField(controller: _noteCtrl),
+          ],
+        ),
+      ],
     );
-  }
-
-  Future<void> _pickDate() async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _date,
-      firstDate: DateTime(2020),
-      lastDate: nowWib().add(const Duration(days: 1)),
-    );
-    if (picked != null) {
-      setState(() => _date = DateTime(picked.year, picked.month, picked.day, _date.hour, _date.minute));
-    }
-  }
-
-  /// Set while saving, so a double tap can't record the same thing twice.
-  bool _saving = false;
-
-  Future<void> _submit(BuildContext context, FinanceProvider provider) async {
-    if (_saving) return;
-    _saving = true;
-    try {
-      await _save(context, provider);
-    } finally {
-      _saving = false;
-    }
   }
 
   Future<void> _save(BuildContext context, FinanceProvider provider) async {

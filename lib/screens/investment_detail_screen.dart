@@ -7,7 +7,9 @@ import '../providers/investment_provider.dart';
 import '../providers/wallet_provider.dart';
 import '../utils/currency_formatter.dart';
 import '../utils/date_period.dart';
+import '../widgets/entry_list.dart';
 import '../widgets/gradient_stat_card.dart';
+import '../widgets/motion.dart';
 import 'investment_form_screen.dart';
 import 'investment_screen.dart';
 
@@ -106,9 +108,8 @@ class InvestmentDetailScreen extends StatelessWidget {
             ],
           ),
           if (history.length >= 2) ...[
-            const SizedBox(height: 20),
-            Text('Perkembangan Nilai', style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 8),
+            const SectionTitle('Perkembangan Nilai'),
             Card(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(8, 16, 16, 8),
@@ -116,18 +117,13 @@ class InvestmentDetailScreen extends StatelessWidget {
               ),
             ),
           ],
-          const SizedBox(height: 20),
-          Text('Riwayat', style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 8),
+          const SectionTitle('Riwayat'),
           if (timeline.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              child: Text('Belum ada riwayat', style: TextStyle(color: colorScheme.onSurfaceVariant)),
-            )
+            const EmptyNote('Belum ada riwayat')
           else
-            Card(
-              child: Column(
-                children: timeline
+            EntryCard(
+              children: timeline
                     .map((r) => _EntryTile(
                           entry: r.$1,
                           before: r.$2,
@@ -136,7 +132,6 @@ class InvestmentDetailScreen extends StatelessWidget {
                           onDelete: () => _confirmDeleteEntry(context, inv, r.$1),
                         ))
                     .toList(),
-              ),
             ),
           if (inv.note != null) ...[
             const SizedBox(height: 16),
@@ -225,7 +220,7 @@ class _ActionButton extends StatelessWidget {
               const SizedBox(height: 4),
               Text(
                 label,
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: enabled ? fg : colorScheme.outline),
+                style: TextStyle(fontSize: 12, color: enabled ? fg : colorScheme.outline),
               ),
             ],
           ),
@@ -267,6 +262,7 @@ class _EntryTile extends StatelessWidget {
     if (walletName != null) {
       subtitleParts.add(entry.kind == InvestmentEntryKind.withdraw ? 'ke $walletName' : 'dari $walletName');
     }
+    if (entry.note != null && entry.note!.isNotEmpty) subtitleParts.add(entry.note!);
     final change = after - before;
     final pct = before <= 0 ? 0.0 : change / before * 100;
 
@@ -276,7 +272,7 @@ class _EntryTile extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          Text(formatRupiah(after), style: const TextStyle(fontWeight: FontWeight.bold)),
+          Text(formatRupiah(after)),
           const SizedBox(height: 2),
           Row(
             mainAxisSize: MainAxisSize.min,
@@ -285,7 +281,7 @@ class _EntryTile extends StatelessWidget {
               const SizedBox(width: 3),
               Text(
                 '${formatSignedRupiah(change)} (${formatPercent(pct)})',
-                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: profitColor(change)),
+                style: TextStyle(fontSize: 11, color: profitColor(change)),
               ),
             ],
           ),
@@ -295,7 +291,7 @@ class _EntryTile extends StatelessWidget {
       final isIn = entry.kind == InvestmentEntryKind.deposit;
       trailing = Text(
         '${isIn ? '+' : '-'}${formatRupiah(entry.amount)}',
-        style: TextStyle(fontWeight: FontWeight.bold, color: isIn ? colorScheme.primary : const Color(0xFF6A1B9A)),
+        style: TextStyle(color: isIn ? colorScheme.primary : const Color(0xFF6A1B9A)),
       );
     }
 
@@ -312,25 +308,12 @@ class _EntryTile extends StatelessWidget {
         onDelete();
         return false;
       },
-      child: ListTile(
+      child: EntryRow(
         onLongPress: onDelete,
-        leading: CircleAvatar(
-          backgroundColor: color.withValues(alpha: 0.15),
-          child: Icon(icon, color: color, size: 20),
-        ),
-        title: Text(title),
-        subtitle: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(subtitleParts.join(' · '), style: const TextStyle(fontSize: 12)),
-            if (entry.note != null && entry.note!.isNotEmpty)
-              Text(entry.note!,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11.5, color: colorScheme.onSurfaceVariant)),
-          ],
-        ),
+        icon: icon,
+        color: color,
+        title: title,
+        subtitle: subtitleParts.join(' · '),
         trailing: trailing,
       ),
     );
@@ -353,61 +336,69 @@ class _ValueChart extends StatelessWidget {
     final maxY = values.reduce((a, b) => a > b ? a : b);
     final pad = (maxY - minY) == 0 ? (maxY == 0 ? 1.0 : maxY * 0.1) : (maxY - minY) * 0.15;
 
-    return LineChart(
-      LineChartData(
-        minY: (minY - pad).clamp(0, double.infinity).toDouble(),
-        maxY: maxY + pad,
-        gridData: FlGridData(
-          show: true,
-          drawVerticalLine: false,
-          getDrawingHorizontalLine: (_) => FlLine(color: colorScheme.outlineVariant.withValues(alpha: 0.5), strokeWidth: 1),
-        ),
-        borderData: FlBorderData(show: false),
-        titlesData: FlTitlesData(
-          topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-          rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-          bottomTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-          leftTitles: AxisTitles(
-            sideTitles: SideTitles(
-              showTitles: true,
-              reservedSize: 44,
-              getTitlesWidget: (value, meta) {
-                if (value == meta.min || value == meta.max) return const SizedBox.shrink();
-                return Text(compactRupiah(value), style: TextStyle(fontSize: 10, color: colorScheme.onSurfaceVariant));
-              },
-            ),
+    final floor = (minY - pad).clamp(0, double.infinity).toDouble();
+
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 600),
+      curve: kMotionCurve,
+      builder: (_, grow, _) => LineChart(
+        LineChartData(
+          minY: floor,
+          maxY: maxY + pad,
+          gridData: FlGridData(
+            show: true,
+            drawVerticalLine: false,
+            getDrawingHorizontalLine: (_) => FlLine(color: colorScheme.outlineVariant.withValues(alpha: 0.5), strokeWidth: 1),
           ),
-        ),
-        lineTouchData: LineTouchData(
-          touchTooltipData: LineTouchTooltipData(
-            getTooltipColor: (_) => colorScheme.inverseSurface,
-            getTooltipItems: (spots) => spots.map((s) {
-              final p = points[s.x.toInt()];
-              return LineTooltipItem(
-                '${formatShortDate(p.date)}\n${formatRupiah(p.value)}',
-                TextStyle(color: colorScheme.onInverseSurface, fontSize: 11, fontWeight: FontWeight.w600),
-              );
-            }).toList(),
-          ),
-        ),
-        lineBarsData: [
-          LineChartBarData(
-            spots: spots,
-            isCurved: true,
-            preventCurveOverShooting: true,
-            color: color,
-            barWidth: 2.5,
-            dotData: FlDotData(show: points.length <= 12),
-            belowBarData: BarAreaData(
-              show: true,
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [color.withValues(alpha: 0.25), color.withValues(alpha: 0.0)],
+          borderData: FlBorderData(show: false),
+          titlesData: FlTitlesData(
+            topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+            rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+            bottomTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+            leftTitles: AxisTitles(
+              sideTitles: SideTitles(
+                showTitles: true,
+                reservedSize: 44,
+                getTitlesWidget: (value, meta) {
+                  if (value == meta.min || value == meta.max) return const SizedBox.shrink();
+                  return Text(compactRupiah(value), style: TextStyle(fontSize: 11, color: colorScheme.onSurfaceVariant));
+                },
               ),
             ),
           ),
-        ],
+          lineTouchData: LineTouchData(
+            touchTooltipData: LineTouchTooltipData(
+              getTooltipColor: (_) => colorScheme.inverseSurface,
+              getTooltipItems: (spots) => spots.map((s) {
+                final p = points[s.x.toInt()];
+                return LineTooltipItem(
+                  '${formatShortDate(p.date)}\n${formatRupiah(p.value)}',
+                  TextStyle(color: colorScheme.onInverseSurface, fontSize: 11),
+                );
+              }).toList(),
+            ),
+          ),
+          lineBarsData: [
+            LineChartBarData(
+              spots: [for (final s in spots) FlSpot(s.x, floor + (s.y - floor) * grow)],
+              isCurved: true,
+              preventCurveOverShooting: true,
+              color: color,
+              barWidth: 2.5,
+              dotData: FlDotData(show: points.length <= 12),
+              belowBarData: BarAreaData(
+                show: true,
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [color.withValues(alpha: 0.25), color.withValues(alpha: 0.0)],
+                ),
+              ),
+            ),
+          ],
+        ),
+        duration: Duration.zero,
       ),
     );
   }

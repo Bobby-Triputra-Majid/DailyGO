@@ -4,6 +4,7 @@ import '../providers/finance_provider.dart';
 import '../utils/currency_formatter.dart';
 import '../utils/date_period.dart';
 import '../widgets/amount_field.dart';
+import '../widgets/form_parts.dart';
 
 /// Quick-entry screen for a BBM Grab fill-up.
 ///
@@ -29,6 +30,12 @@ class _GrabFuelEntryScreenState extends State<GrabFuelEntryScreen> {
   double get _total => parseFormattedAmount(_amountCtrl.text);
 
   @override
+  void initState() {
+    super.initState();
+    _amountCtrl.addListener(() => setState(() {}));
+  }
+
+  @override
   void dispose() {
     _amountCtrl.dispose();
     _noteCtrl.dispose();
@@ -38,144 +45,58 @@ class _GrabFuelEntryScreenState extends State<GrabFuelEntryScreen> {
   @override
   Widget build(BuildContext context) {
     final provider = context.read<FinanceProvider>();
-    final hargaKeKampus = provider.hargaKeKampus;
-    final colorScheme = Theme.of(context).colorScheme;
+    final kampusAmount = _keKampus ? _hariKeKampus * provider.hargaKeKampus : 0.0;
 
-    final kampusAmount = _keKampus ? _hariKeKampus * hargaKeKampus : 0.0;
-    final grabAmount = _total - kampusAmount;
-    final exceeds = _keKampus && _total > 0 && kampusAmount > _total;
-
-    return Scaffold(
-      appBar: AppBar(title: const Text('Isi BBM Grab')),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          AmountField(
-            controller: _amountCtrl,
-            label: 'Jumlah Isi BBM',
-            onChanged: (_) => setState(() {}),
-          ),
-          if (provider.aktifKeKampus) ...[
-            const SizedBox(height: 20),
-            Container(
-              decoration: BoxDecoration(border: Border.all(color: colorScheme.outlineVariant), borderRadius: BorderRadius.circular(14)),
-              child: Column(
-                children: [
-                  CheckboxListTile(
-                    value: _keKampus,
-                    onChanged: (v) => setState(() => _keKampus = v ?? false),
-                    title: const Text('Ke Kampus'),
-                    subtitle: Text('Rp${formatPlainThousands(hargaKeKampus)} / hari'),
-                    controlAffinity: ListTileControlAffinity.leading,
-                  ),
-                  if (_keKampus)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-                      child: Row(
-                        children: [
-                          const Text('Jumlah hari'),
-                          const Spacer(),
-                          IconButton(
-                            onPressed: _hariKeKampus > 1 ? () => setState(() => _hariKeKampus--) : null,
-                            icon: const Icon(Icons.remove_circle_outline),
-                          ),
-                          Text('$_hariKeKampus', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                          IconButton(
-                            onPressed: () => setState(() => _hariKeKampus++),
-                            icon: const Icon(Icons.add_circle_outline),
-                          ),
-                        ],
-                      ),
-                    ),
-                ],
+    return FormPage(
+      title: 'BBM Grab',
+      date: _date,
+      onDate: (d) => setState(() => _date = d),
+      bar: SaveBar(
+        problem: _total <= 0
+            ? 'Isi jumlah'
+            : kampusAmount > _total
+                ? 'Biaya ke kampus melebihi total'
+                : null,
+        label: 'BBM Grab',
+        value: _keKampus ? _total - kampusAmount : null,
+        onSave: _save,
+      ),
+      children: [
+        AmountHero(label: 'Jumlah', color: Colors.orange, controller: _amountCtrl),
+        FormCard(
+          children: [
+            if (provider.aktifKeKampus) ...[
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                value: _keKampus,
+                onChanged: (v) => setState(() => _keKampus = v),
+                title: const Text('Ke Kampus', style: TextStyle(fontSize: 15)),
+                subtitle: Text('${formatRupiah(provider.hargaKeKampus)} / hari'),
               ),
-            ),
+              if (_keKampus) ...[
+                StepperRow(
+                  label: 'Jumlah hari',
+                  value: _hariKeKampus,
+                  onChanged: (v) => setState(() => _hariKeKampus = v),
+                ),
+                FormHint('BBM pribadi ${formatRupiah(kampusAmount)}'),
+              ],
+            ],
+            FormTextField(controller: _noteCtrl),
           ],
-          const SizedBox(height: 20),
-          InkWell(
-            onTap: _pickDate,
-            child: Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(border: Border.all(color: colorScheme.outlineVariant), borderRadius: BorderRadius.circular(14)),
-              child: Row(
-                children: [
-                  Icon(Icons.calendar_today, size: 16, color: colorScheme.onSurfaceVariant),
-                  const SizedBox(width: 10),
-                  Text(formatShortDate(_date)),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 20),
-          if (exceeds)
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(color: colorScheme.errorContainer, borderRadius: BorderRadius.circular(10)),
-              child: Text(
-                'Biaya ke kampus melebihi total BBM',
-                style: TextStyle(color: colorScheme.onErrorContainer, fontWeight: FontWeight.w600),
-              ),
-            )
-          else if (_total > 0 && _keKampus)
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(color: colorScheme.tertiaryContainer, borderRadius: BorderRadius.circular(14)),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _breakdownRow('Ke Kampus (BBM)', kampusAmount, colorScheme.onTertiaryContainer),
-                  _breakdownRow('BBM Grab', grabAmount, colorScheme.onTertiaryContainer),
-                ],
-              ),
-            ),
-          const SizedBox(height: 24),
-          TextField(
-            controller: _noteCtrl,
-            decoration: const InputDecoration(labelText: 'Catatan'),
-          ),
-          const SizedBox(height: 24),
-          FilledButton(
-            onPressed: (exceeds || _total <= 0) ? null : () => _save(context, provider),
-            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
-            child: const Text('Simpan'),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
-  Widget _breakdownRow(String label, double value, Color color) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(label, style: TextStyle(color: color)),
-          Text(formatRupiah(value), style: TextStyle(color: color, fontWeight: FontWeight.w600)),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _pickDate() async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _date,
-      firstDate: DateTime(2020),
-      lastDate: nowWib().add(const Duration(days: 1)),
-    );
-    if (picked != null) {
-      setState(() => _date = DateTime(picked.year, picked.month, picked.day, _date.hour, _date.minute));
-    }
-  }
-
-  Future<void> _save(BuildContext context, FinanceProvider provider) async {
-    await provider.addGrabFuel(
+  Future<void> _save() async {
+    await context.read<FinanceProvider>().addGrabFuel(
       totalAmount: _total,
       date: _date,
       kampusCount: _keKampus ? _hariKeKampus : 0,
       note: _noteCtrl.text.trim().isEmpty ? null : _noteCtrl.text.trim(),
     );
-    if (context.mounted) Navigator.pop(context);
+    if (mounted) Navigator.pop(context);
   }
 }

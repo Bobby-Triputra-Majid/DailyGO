@@ -9,6 +9,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
 import 'package:manajemen_keuangan/app.dart';
 import 'package:manajemen_keuangan/data/hive_boxes.dart';
+import 'package:manajemen_keuangan/models/transaction_model.dart';
+import 'package:manajemen_keuangan/models/category_model.dart';
 import 'package:manajemen_keuangan/models/debt_model.dart';
 import 'package:manajemen_keuangan/models/investment_model.dart';
 import 'package:manajemen_keuangan/models/wallet_model.dart';
@@ -20,6 +22,10 @@ import 'package:manajemen_keuangan/providers/theme_provider.dart';
 import 'package:manajemen_keuangan/providers/titipan_provider.dart';
 import 'package:manajemen_keuangan/providers/wallet_provider.dart';
 import 'package:manajemen_keuangan/widgets/debt_tile.dart';
+import 'package:manajemen_keuangan/utils/backup_service.dart';
+import 'package:manajemen_keuangan/widgets/category_picker_sheet.dart';
+import 'package:manajemen_keuangan/utils/date_period.dart';
+import 'package:manajemen_keuangan/utils/income_summary.dart';
 import 'package:provider/provider.dart';
 
 import 'memory_hive.dart';
@@ -78,7 +84,8 @@ Future<void> _tapText(WidgetTester tester, String text) async {
   await tester.pumpAndSettle();
 }
 
-Finder _field(String label) => find.widgetWithText(TextField, label);
+Finder _field(String label) => find.byWidgetPredicate(
+    (w) => w is TextField && (w.key == ValueKey(label) || w.decoration?.labelText == label));
 
 void main() {
   setUpAll(_loadRoboto);
@@ -104,15 +111,13 @@ void main() {
     await tester.tap(find.byType(FloatingActionButton));
     await tester.pumpAndSettle();
 
-    await _tapText(tester, 'Mulai Investasi');
-    expect(find.text('Nama wajib diisi'), findsOneWidget);
-    await tester.pump(const Duration(seconds: 5)); // let the message leave
+    expect(find.text('Isi modal awal'), findsOneWidget);
+    await tester.enterText(_field('Modal Awal'), '1000000');
     await tester.pumpAndSettle();
-    await tester.drag(find.byType(ListView).last, const Offset(0, 600));
-    await tester.pumpAndSettle();
+    expect(find.text('Isi nama investasi'), findsOneWidget);
     await tester.enterText(_field('Nama Investasi'), 'RDPU');
-    await tester.enterText(_field('Modal awal'), '1000000');
-    await _tapText(tester, 'Mulai Investasi');
+    await tester.pumpAndSettle();
+    await _tapText(tester, 'Simpan');
     expect(find.text('Saldo tidak cukup'), findsOneWidget);
     await _tapText(tester, 'Lanjutkan');
     expect(HiveBoxes.investments.length, 1);
@@ -132,12 +137,12 @@ void main() {
 
     await _tapText(tester, 'Tarik Dana');
     await tester.enterText(_field('Jumlah'), '9000000');
-    await _tapText(tester, 'Simpan');
-    expect(find.text('Maksimal Rp 1.100.000'), findsOneWidget);
-    await tester.pump(const Duration(seconds: 5)); // let the message leave
     await tester.pumpAndSettle();
+    expect(find.text('Maksimal Rp 1.100.000'), findsOneWidget);
+    expect(find.text('Simpan'), findsNothing);
     expect(inv.entries.length, 2);
     await tester.tap(find.textContaining('Tarik semua'));
+    await tester.pumpAndSettle();
     await _tapText(tester, 'Simpan');
     expect(inv.isClosed, isTrue);
     expect(WalletProvider().balanceFor(kWalletBank), 100000);
@@ -185,7 +190,7 @@ void main() {
     expect(WalletProvider().balanceFor(kWalletBank), -75000);
     expect(WalletProvider().balanceFor(kWalletCash), 150000);
 
-    await tester.tap(find.byType(ListTile).last);
+    await tester.tap(find.byType(DebtTile));
     await tester.pumpAndSettle();
     await _tapText(tester, 'Edit');
     await tester.enterText(_field('Jumlah'), '50000');
@@ -216,14 +221,12 @@ void main() {
     await _tapText(tester, 'Bayar Utang');
     await _tapText(tester, 'Edit');
     await tester.enterText(_field('Jumlah'), '200000');
-    await _tapText(tester, 'Simpan Perubahan');
+    await _tapText(tester, 'Simpan');
     expect(find.text('Maksimal Rp 175.000'), findsOneWidget);
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
-    await tester.drag(find.byType(ListView).last, const Offset(0, 600));
-    await tester.pumpAndSettle();
     await tester.enterText(_field('Jumlah'), '60000');
-    await _tapText(tester, 'Simpan Perubahan');
+    await _tapText(tester, 'Simpan');
     expect(HiveBoxes.debts.values.single.remaining, 115000);
     await _tapText(tester, 'Bayar Utang');
     await _tapText(tester, 'Edit');
@@ -292,5 +295,204 @@ void main() {
     expect(find.text('Belum'), findsNothing);
     await _tapText(tester, 'Sudah');
     expect(find.text('Utang 13 Des 2026'), findsOneWidget);
+  });
+
+  testWidgets('kategori dinonaktifkan: hilang dari pilihan, riwayat tetap', (tester) async {
+    await _boot(tester);
+    final finance = tester.element(find.byType(NavigationBar)).read<FinanceProvider>();
+    final lama = await finance.addCategory(
+      name: 'Aaa Lama',
+      type: TxType.expense,
+      colorValue: 0xFF000000,
+      iconCodePoint: Icons.category.codePoint,
+    );
+    await finance.addTransaction(TransactionModel(
+      id: finance.generateId(),
+      type: TxType.expense,
+      amount: 5000,
+      categoryId: lama.id,
+      date: DateTime(2026, 12, 13),
+      walletId: kWalletCash,
+    ));
+    expect(await finance.deleteCategory(lama.id), isFalse);
+    expect(await finance.deleteCategory('servis'), isFalse);
+
+    await tester.tap(find.byTooltip('Pengaturan'));
+    await tester.pumpAndSettle();
+    await _tapText(tester, 'Kategori');
+    await _tapText(tester, 'Pengeluaran');
+    // Deleting one that's in use offers to switch it off instead.
+    await tester.tap(find.byTooltip('Hapus'));
+    await tester.pumpAndSettle();
+    await _tapText(tester, 'Nonaktifkan');
+    expect(lama.isHidden, isTrue);
+    expect(find.text('Nonaktif', skipOffstage: false), findsOneWidget);
+
+    // Survives a backup and restore.
+    await tester.runAsync(() => BackupService.importFromJson(BackupService.exportToJson()));
+    finance.refresh();
+    await tester.pumpAndSettle();
+    final restored = finance.categoryById(lama.id)!;
+    expect(restored.isHidden, isTrue);
+    expect(finance.categoryById('makan')!.isHidden, isFalse);
+    expect(finance.categoryInUse(lama.id), isTrue);
+    expect(WalletProvider().balanceFor(kWalletCash), -5000);
+
+    Future<void> openPicker(Matcher matcher) async {
+      final context = tester.element(find.byType(Scaffold).last);
+      showCategoryPicker(context, TxType.expense);
+      await tester.pumpAndSettle();
+      final grid = find.byType(GridView);
+      expect(find.descendant(of: grid, matching: find.text('Makan')), findsOneWidget);
+      expect(find.descendant(of: grid, matching: find.text('Aaa Lama')), matcher);
+      Navigator.pop(context);
+      await tester.pumpAndSettle();
+    }
+
+    await openPicker(findsNothing);
+    final toggle = find.descendant(
+      of: find.byKey(ValueKey(lama.id), skipOffstage: false),
+      matching: find.byType(Switch, skipOffstage: false),
+      skipOffstage: false,
+    );
+    await tester.ensureVisible(toggle);
+    await tester.pumpAndSettle();
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(restored.isHidden, isFalse);
+    await openPicker(findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('servis motor: biaya Grab, dompet terpotong, bisa dihitung ke bersih', (tester) async {
+    await _boot(tester);
+    final context = tester.element(find.byType(NavigationBar));
+    final finance = context.read<FinanceProvider>();
+    await _tapNav(tester, 'Grab');
+    await tester.tap(find.byTooltip('Servis Motor'));
+    await tester.pumpAndSettle();
+    expect(find.text('Isi jumlah'), findsOneWidget);
+    await tester.enterText(_field('Jumlah'), '55000');
+    await tester.pump();
+    await _tapText(tester, 'Ganti Oli');
+    await _tapText(tester, 'Simpan');
+
+    final tx = finance.allTransactions.single;
+    expect((tx.categoryId, tx.groupLabel, tx.note), ('servis', 'Trip Grab', 'Ganti Oli'));
+    expect(WalletProvider().balanceFor(kWalletCash), -55000);
+    expect(find.text('Servis Kendaraan'), findsOneWidget);
+    // Like BBM, only taken off Pendapatan Bersih when asked.
+    expect(find.text('Rp 0'), findsOneWidget);
+    await tester.tap(find.byTooltip('Dikurangi BBM, makan & servis'));
+    await tester.pumpAndSettle();
+    expect(find.text('Rp -55.000'), findsOneWidget);
+    final income = IncomeSummary.compute(
+      PeriodUtils.rangeFor(PeriodType.month, nowWib()),
+      finance,
+      context.read<InvestmentProvider>(),
+    );
+    expect(income.total, -55000);
+
+    await _tapNav(tester, 'Laporan');
+    expect(find.text('Rp -55.000'), findsOneWidget);
+    await _tapText(tester, 'Keluar');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('laporan pas dengan saldo dompet, termasuk utang piutang', (tester) async {
+    await _boot(tester);
+    final context = tester.element(find.byType(NavigationBar));
+    final assets = context.read<AssetProvider>();
+    final finance = context.read<FinanceProvider>();
+    final investments = context.read<InvestmentProvider>();
+    final titipan = context.read<TitipanProvider>();
+    final now = nowWib();
+    final month = PeriodUtils.rangeFor(PeriodType.month, now);
+    final lastMonth = PeriodUtils.shift(PeriodType.month, now, -1);
+    Future<void> tx(TxType type, double amount, String category, DateTime date) => finance.addTransaction(
+          TransactionModel(
+            id: finance.generateId(),
+            type: type,
+            amount: amount,
+            categoryId: category,
+            date: date,
+            walletId: kWalletCash,
+          ),
+        );
+    Future<DebtModel> debt(double amount, DebtDirection direction, DateTime date) => assets.addDebt(
+          personName: 'Budi',
+          amount: amount,
+          direction: direction,
+          date: date,
+          walletId: kWalletCash,
+          financeProvider: finance,
+        );
+    await tx(TxType.income, 500000, 'grab', lastMonth);
+    // Dipinjamkan bulan lalu, kembali bulan ini.
+    final old = await debt(70000, DebtDirection.theyOweMe, lastMonth);
+    await assets.markDebtPaid(old, finance);
+    // Pinjam lalu kembali di bulan yang sama: hasilnya nol.
+    final lent = await debt(100000, DebtDirection.theyOweMe, now);
+    await assets.markDebtPaid(lent, finance);
+    final borrowed = await debt(50000, DebtDirection.iOweThem, now);
+    await assets.payDebt(borrowed, 20000, finance);
+    await tx(TxType.expense, 12000, 'kategori_hilang', now);
+    await finance.transferBetweenWallets(
+        fromWalletId: kWalletCash, toWalletId: kWalletBank, amount: 40000, date: now, adminFee: 2500);
+    await titipan.add(personName: 'Ani', amount: 30000, walletId: kWalletCash, date: now, finance: finance);
+    await investments.addInvestment(
+        name: 'Emas', kind: InvestmentKind.values.first, initialAmount: 25000, date: now, finance: finance, walletId: kWalletCash);
+
+    double sum(List<(CategoryModel, double)> l) => l.fold(0.0, (s, e) => s + e.$2);
+    final flow = finance.cashFlow(month);
+    expect(flow.opening, 430000);
+    // Yang dipinjamkan lalu kembali tidak tercatat di masuk maupun keluar.
+    expect(sum(flow.income), 0);
+    expect(sum(flow.expense), 12000 + 2500);
+    expect(flow.debts, 70000 + (100000 - 100000) + (50000 - 20000));
+    expect(flow.others, 30000 - 25000);
+    expect(flow.opening - 14500 + flow.debts + flow.others, finance.allTimeBalance);
+    expect(finance.allTimeBalance, WalletProvider().totalAcrossWallets);
+    final before = finance.cashFlow(PeriodUtils.rangeFor(PeriodType.month, lastMonth));
+    expect(before.opening + sum(before.income) - sum(before.expense) + before.debts, flow.opening);
+
+    await tester.pumpAndSettle();
+    await _tapNav(tester, 'Laporan');
+    expect(find.text('Rp 430.000'), findsOneWidget);
+    expect(find.text('Rp 520.500'), findsOneWidget);
+    expect(find.text('+Rp 100.000'), findsOneWidget);
+    expect(find.text('Pelunasan Piutang'), findsNothing);
+    await _tapText(tester, 'Keluar');
+    expect(find.text('Tanpa Kategori'), findsOneWidget);
+    expect(find.text('Bayar Utang'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('yang lunas terlipat di bawah, bisa dibuka tutup', (tester) async {
+    await _boot(tester);
+    final context = tester.element(find.byType(NavigationBar));
+    final assets = context.read<AssetProvider>();
+    final finance = context.read<FinanceProvider>();
+    for (final note in ['Sudah', 'Belum']) {
+      final d = await assets.addDebt(
+        personName: 'Budi',
+        amount: 1000,
+        direction: DebtDirection.iOweThem,
+        date: DateTime(2026, 12, 13),
+        walletId: kWalletCash,
+        financeProvider: finance,
+        note: note,
+      );
+      if (note == 'Sudah') await assets.markDebtPaid(d, finance);
+    }
+    await _tapNav(tester, 'Utang');
+    await _tapText(tester, 'Budi');
+    expect(find.text('Belum'), findsOneWidget);
+    expect(find.text('Sudah'), findsNothing);
+    await _tapText(tester, 'Lunas (1)');
+    expect(tester.getTopLeft(find.text('Sudah')).dy, greaterThan(tester.getTopLeft(find.text('Belum')).dy));
+    await _tapText(tester, 'Lunas (1)');
+    expect(find.text('Sudah'), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 }

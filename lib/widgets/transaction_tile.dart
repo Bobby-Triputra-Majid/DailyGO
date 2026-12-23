@@ -5,6 +5,9 @@ import '../utils/currency_formatter.dart';
 import '../utils/date_period.dart';
 import '../utils/grouping.dart';
 import '../utils/icon_catalog.dart';
+import 'entry_list.dart';
+import 'grab_trip_breakdown.dart';
+import 'motion.dart';
 
 class TransactionTile extends StatelessWidget {
   final DisplayEntry entry;
@@ -18,19 +21,12 @@ class TransactionTile extends StatelessWidget {
   /// resolves true).
   final Future<bool> Function()? onDelete;
 
-  /// Optional extra info row shown under the subtitle — e.g. the Grab
-  /// tab's tip / top-up badges on a trip entry. Every other caller leaves
-  /// this null and the tile looks exactly as before.
-  final Widget? extra;
-
   /// Optional small badge shown inline next to the title — e.g. the Grab
-  /// tab's Tunai/Non-Tunai pill — so it doesn't add extra height to the
-  /// tile the way [extra] does.
+  /// tab's Tunai/Non-Tunai pill — so it doesn't add extra height.
   final Widget? titleBadge;
 
   /// Optional small note shown under the amount — e.g. "Tip Rp700" or
-  /// "Kurang Rp200" on a Grab trip — without adding extra height to the
-  /// tile the way [extra] does.
+  /// "Kurang Rp200" on a Grab trip.
   final String? trailingNote;
 
   /// Optional icon shown before [trailingNote].
@@ -40,17 +36,20 @@ class TransactionTile extends StatelessWidget {
   /// blue for a tip. Defaults to a muted grey when not given.
   final Color? trailingNoteColor;
 
+  /// False inside a [DaySection], whose header already says which day.
+  final bool showDate;
+
   const TransactionTile({
     super.key,
     required this.entry,
     required this.categoryResolver,
     this.onTap,
     this.onDelete,
-    this.extra,
     this.titleBadge,
     this.trailingNote,
     this.trailingNoteIcon,
     this.trailingNoteColor,
+    this.showDate = true,
   });
 
   @override
@@ -60,88 +59,67 @@ class TransactionTile extends StatelessWidget {
     // (e.g. a Grab trip's fare+tip alongside its admin-fee expense) goes
     // by the net sign instead, since it can legitimately mix both types.
     final isIncome = entry.isGroup ? entry.totalAmount >= 0 : entry.primary.type == TxType.income;
-    final color = primaryCat != null ? Color(primaryCat.colorValue) : Colors.grey;
-    final icon = primaryCat != null ? iconFromCodePoint(primaryCat.iconCodePoint) : Icons.category;
+    // Same icon and color as the Grab tab's Bike/Food bubbles.
+    final (Color, IconData)? grabStyle = !entry.isGrabTrip
+        ? null
+        : entry.isGrabFood
+            ? (Colors.deepOrange, Icons.fastfood_outlined)
+            : (Colors.green.shade700, Icons.two_wheeler);
+    final color = grabStyle?.$1 ?? (primaryCat != null ? Color(primaryCat.colorValue) : Colors.grey);
+    final icon = grabStyle?.$2 ?? (primaryCat != null ? iconFromCodePoint(primaryCat.iconCodePoint) : Icons.category);
 
-    // groupLabel wins whenever this row actually has a groupId — including
+    // groupTitle wins whenever this row actually has a groupId — including
     // a single-transaction "group" (e.g. a Grab trip that's just a fare
     // with no tip/top-up/admin-fee legs), which used to fall back to the
-    // category name ("Grab") instead of "Trip Grab", reading as a
+    // category name ("Grab") instead of "GrabBike", reading as a
     // different, inconsistent kind of row. A standalone BBM/Makan entry
     // also carries groupLabel 'Trip Grab' (just for filtering elsewhere)
     // but has no groupId, so it's unaffected and still shows its own
     // category name.
-    final title = (entry.groupId != null ? entry.groupLabel : null) ?? primaryCat?.name ?? 'Transaksi';
+    final title = entry.groupTitle ?? primaryCat?.name ?? 'Transaksi';
 
-    // A grouped trip's fare+tip breakdown isn't shown here — the tip (or
-    // shortage) badge next to the amount already covers that — so this
-    // is just the note on its own line plus the date/time on a second,
-    // smaller line below it — a note alone, with no date, made entries
-    // like "Ke kampus" or a BBM fill-up impossible to place in time.
+    // When, then how many trips a combined GrabFood order counts as, then
+    // the note — always one line.
     final note = entry.primary.note;
-    final dateLabel = formatDateTimeLabel(entry.date);
+    final subtitle = [
+      showDate ? formatDateTimeLabel(entry.date) : formatTime(entry.date),
+      if (entry.isGrabFood && entry.tripCount > 1) '${entry.tripCount} trip',
+      if (note != null && note.isNotEmpty) note,
+    ].join(' · ');
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
 
-    final tile = Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        ListTile(
-          dense: true,
-          onTap: () => _showDetailSheet(context, title, icon, color, isIncome),
-          leading: CircleAvatar(
-            backgroundColor: color.withOpacity(0.15),
-            child: Icon(icon, color: color, size: 20),
-          ),
-          title: Row(
-            children: [
-              Flexible(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis)),
-              ?titleBadge,
-            ],
-          ),
-          subtitle: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (note != null && note.isNotEmpty)
-                Text(note, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, height: 1.2)),
-              Text(
-                dateLabel,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 10.5, height: 1.2, color: Theme.of(context).colorScheme.onSurfaceVariant),
-              ),
-            ],
-          ),
-          trailing: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                '${isIncome ? '+' : '-'}${formatRupiah(entry.totalAmount.abs())}',
-                style: TextStyle(
-                  color: isIncome ? Colors.green.shade700 : Colors.red.shade700,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              if (trailingNoteIcon != null)
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(trailingNoteIcon, size: 13, color: trailingNoteColor ?? Theme.of(context).colorScheme.onSurfaceVariant),
-                    if (trailingNote != null) ...[
-                      const SizedBox(width: 3),
-                      Text(
-                        trailingNote!,
-                        style: TextStyle(fontSize: 10, color: Theme.of(context).colorScheme.onSurfaceVariant),
-                      ),
-                    ],
+    final id = entry.groupId ?? entry.primary.id;
+    final row = EntryRow(
+      onTap: () => _showDetailSheet(context, title, icon, color, isIncome),
+      icon: icon,
+      color: color,
+      title: title,
+      badge: titleBadge,
+      subtitle: subtitle,
+      trailing: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          SignedAmount(amount: entry.totalAmount, isIncome: isIncome),
+          if (trailingNoteIcon != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 3),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(trailingNoteIcon, size: 13, color: trailingNoteColor ?? muted),
+                  if (trailingNote != null) ...[
+                    const SizedBox(width: 3),
+                    Text(trailingNote!, style: TextStyle(fontSize: 11, color: muted)),
                   ],
-                ),
-            ],
-          ),
-        ),
-        if (extra != null) Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 10), child: extra!),
-      ],
+                ],
+              ),
+            ),
+        ],
+      ),
     );
+
+    final tile = NewRowFlash(key: ValueKey('flash $id'), id: id, child: row);
 
     final actions = <Widget>[
       if (onTap != null)
@@ -168,7 +146,7 @@ class TransactionTile extends StatelessWidget {
     // carrying the swipe all the way through past that triggers an actual
     // delete, via the same confirmation dialog as tapping "Hapus" itself.
     return Slidable(
-      key: ValueKey(entry.groupId ?? entry.primary.id),
+      key: ValueKey(id),
       endActionPane: ActionPane(
         motion: const DrawerMotion(),
         extentRatio: (0.25 * actions.length).clamp(0.25, 0.5),
@@ -192,12 +170,17 @@ class TransactionTile extends StatelessWidget {
     final time = '${entry.date.hour.toString().padLeft(2, '0')}:${entry.date.minute.toString().padLeft(2, '0')}';
     final fullDate = '${formatLongDate(entry.date)} • $time';
 
+    // Side rows alone (one dompet's history) can't tell the whole story.
+    final hasBreakdown = entry.isGrabTrip && entry.primary.billedAmount != null;
+
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
       showDragHandle: true,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
       builder: (ctx) => SafeArea(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -205,19 +188,18 @@ class TransactionTile extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  CircleAvatar(radius: 24, backgroundColor: color.withOpacity(0.15), child: Icon(icon, color: color)),
+                  TintedIcon(icon, color, size: 48),
                   const SizedBox(width: 14),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+                        Text(title, style: const TextStyle(fontSize: 18)),
                         const SizedBox(height: 2),
                         Text(
                           '${isIncome ? '+' : '-'}${formatRupiah(entry.totalAmount.abs())}',
                           style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w600,
+                            fontSize: 15,
                             color: isIncome ? Colors.green.shade700 : Colors.red.shade700,
                           ),
                         ),
@@ -232,7 +214,9 @@ class TransactionTile extends StatelessWidget {
                 const SizedBox(height: 12),
                 _detailRow(ctx, Icons.notes_outlined, note),
               ],
-              if (trailingNote != null) ...[
+              if (hasBreakdown) GrabTripBreakdown(entry: entry),
+              // A trip's tip is already in the breakdown; a shortage isn't.
+              if (trailingNote != null && !(hasBreakdown && trailingNoteIcon == Icons.card_giftcard)) ...[
                 const SizedBox(height: 12),
                 _detailRow(ctx, trailingNoteIcon ?? Icons.info_outline, trailingNote!),
               ],
@@ -263,7 +247,7 @@ class TransactionTile extends StatelessWidget {
       children: [
         Icon(icon, size: 18, color: Theme.of(context).colorScheme.onSurfaceVariant),
         const SizedBox(width: 10),
-        Expanded(child: Text(text, style: const TextStyle(fontSize: 14))),
+        Expanded(child: Text(text, style: const TextStyle(fontSize: 15))),
       ],
     );
   }

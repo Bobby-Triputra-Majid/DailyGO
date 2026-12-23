@@ -6,6 +6,7 @@ import '../providers/theme_provider.dart';
 import '../providers/wallet_provider.dart';
 import '../utils/currency_formatter.dart';
 import '../widgets/amount_field.dart';
+import '../widgets/entry_list.dart';
 import 'admin_fee_screen.dart';
 import 'backup_screen.dart';
 import 'categories_screen.dart';
@@ -24,20 +25,21 @@ class SettingsScreen extends StatelessWidget {
           _sectionHeader(context, 'Data'),
           _sectionCard([
             ListTile(
-              leading: const Icon(Icons.account_balance_wallet_outlined),
+              leading: const TintedIcon(Icons.account_balance_wallet_outlined, Colors.blue, size: 38),
               title: const Text('Dompet'),
+              trailing: const Icon(Icons.chevron_right),
               onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const WalletScreen())),
             ),
-            const Divider(height: 1),
             ListTile(
-              leading: const Icon(Icons.category_outlined),
+              leading: const TintedIcon(Icons.category_outlined, Colors.purple, size: 38),
               title: const Text('Kategori'),
+              trailing: const Icon(Icons.chevron_right),
               onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CategoriesScreen())),
             ),
-            const Divider(height: 1),
             ListTile(
-              leading: const Icon(Icons.backup_outlined),
-              title: const Text('Backup & Pulihkan Data'),
+              leading: const TintedIcon(Icons.backup_outlined, Colors.teal, size: 38),
+              title: const Text('Backup & Pulihkan'),
+              trailing: const Icon(Icons.chevron_right),
               onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BackupScreen())),
             ),
           ]),
@@ -46,7 +48,7 @@ class SettingsScreen extends StatelessWidget {
           _sectionCard([
             Consumer<FinanceProvider>(
               builder: (context, financeProvider, _) => ListTile(
-                leading: const Icon(Icons.school_outlined),
+                leading: const TintedIcon(Icons.school_outlined, Colors.indigo, size: 38),
                 title: const Text('Ke Kampus'),
                 subtitle: Text('Rp${formatPlainThousands(financeProvider.hargaKeKampus)} / hari'),
                 onTap: () => _editHargaKeKampus(context, financeProvider),
@@ -56,10 +58,9 @@ class SettingsScreen extends StatelessWidget {
                 ),
               ),
             ),
-            const Divider(height: 1),
             Consumer<FinanceProvider>(
               builder: (context, financeProvider, _) => ListTile(
-                leading: const Icon(Icons.restaurant_outlined),
+                leading: const TintedIcon(Icons.restaurant_outlined, Colors.orange, size: 38),
                 title: const Text('Catat Makan'),
                 subtitle: Text('Telur Rp${formatPlainThousands(financeProvider.hargaTelur)} / butir'),
                 onTap: () => _editHargaTelur(context, financeProvider),
@@ -69,10 +70,9 @@ class SettingsScreen extends StatelessWidget {
                 ),
               ),
             ),
-            const Divider(height: 1),
             Consumer<WalletProvider>(
               builder: (context, walletProvider, _) => ListTile(
-                leading: const Icon(Icons.account_balance_outlined),
+                leading: const TintedIcon(Icons.account_balance_outlined, Colors.green, size: 38),
                 title: const Text('Biaya Admin Transfer'),
                 subtitle: Text(
                   walletProvider.configuredAdminFees.isEmpty
@@ -89,7 +89,7 @@ class SettingsScreen extends StatelessWidget {
           _sectionCard([
             Consumer<LockProvider>(
               builder: (context, lock, _) => SwitchListTile(
-                secondary: const Icon(Icons.fingerprint),
+                secondary: const TintedIcon(Icons.fingerprint, Colors.red, size: 38),
                 title: const Text('Kunci Aplikasi'),
                 value: lock.enabled,
                 onChanged: (v) async {
@@ -106,7 +106,11 @@ class SettingsScreen extends StatelessWidget {
           _sectionCard([
             Consumer<ThemeProvider>(
               builder: (context, themeProvider, _) => SwitchListTile(
-                secondary: Icon(themeProvider.isDark ? Icons.dark_mode_outlined : Icons.light_mode_outlined),
+                secondary: TintedIcon(
+                  themeProvider.isDark ? Icons.dark_mode_outlined : Icons.light_mode_outlined,
+                  Colors.amber.shade800,
+                  size: 38,
+                ),
                 title: const Text('Mode Gelap'),
                 value: themeProvider.isDark,
                 onChanged: (_) => themeProvider.toggle(),
@@ -125,20 +129,14 @@ class SettingsScreen extends StatelessWidget {
         label,
         style: TextStyle(
           fontSize: 12,
-          fontWeight: FontWeight.w600,
           color: Theme.of(context).colorScheme.primary,
-          letterSpacing: 0.5,
         ),
       ),
     );
   }
 
   Widget _sectionCard(List<Widget> children) {
-    return Card(
-      margin: EdgeInsets.zero,
-      clipBehavior: Clip.antiAlias,
-      child: Column(children: children),
-    );
+    return EntryCard(children: children);
   }
 
   void _editHargaKeKampus(BuildContext context, FinanceProvider provider) {

@@ -26,6 +26,9 @@ String formatShortDate(DateTime d) => '${d.day} ${shortMonths[d.month - 1]} ${d.
 /// Beranda header subtitle.
 String formatLongDate(DateTime d) => '${dayNames[d.weekday - 1]}, ${d.day} ${longMonths[d.month - 1]} ${d.year}';
 
+/// The time alone, e.g. "14:05".
+String formatTime(DateTime d) => '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+
 /// A relative day label plus the time, e.g. "Hari ini, 14:05" or
 /// "23 Okt 2026, 09:10" — used as a transaction's subtitle when it has no
 /// note, so the day is always clear even in lists that span many days
@@ -34,7 +37,7 @@ String formatDateTimeLabel(DateTime d) {
   final now = nowWib();
   final today = DateTime(now.year, now.month, now.day);
   final day = DateTime(d.year, d.month, d.day);
-  final time = '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+  final time = formatTime(d);
 
   if (day == today) return 'Hari ini, $time';
   if (day == today.subtract(const Duration(days: 1))) return 'Kemarin, $time';

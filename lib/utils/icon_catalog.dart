@@ -15,6 +15,7 @@ const List<IconData> categoryIconChoices = [
   Icons.savings,
   Icons.restaurant,
   Icons.local_gas_station,
+  Icons.local_parking,
   Icons.build,
   Icons.phone_android,
   Icons.shopping_cart,

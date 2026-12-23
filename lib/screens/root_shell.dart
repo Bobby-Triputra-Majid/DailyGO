@@ -4,6 +4,7 @@ import 'grab_tab_screen.dart';
 import 'investment_screen.dart';
 import 'piutang_screen.dart';
 import 'reports_screen.dart';
+import '../widgets/motion.dart';
 
 class RootShell extends StatefulWidget {
   const RootShell({super.key});
@@ -14,7 +15,9 @@ class RootShell extends StatefulWidget {
 
 class _RootShellState extends State<RootShell> {
   int _index = 0;
-  late final PageController _pageController = PageController(initialPage: _index);
+
+  /// 1 when the last tab change went right, -1 when it went left.
+  int _direction = 1;
 
   final _screens = const [
     DashboardScreen(),
@@ -25,33 +28,36 @@ class _RootShellState extends State<RootShell> {
   ];
 
   @override
-  void dispose() {
-    _pageController.dispose();
-    super.dispose();
-  }
-
-  void _goTo(int index) {
-    if (index == _index) return;
-    setState(() => _index = index);
-    _pageController.animateToPage(
-      index,
-      duration: const Duration(milliseconds: 220),
-      curve: Curves.easeOut,
-    );
-  }
-
-  @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: PageView.builder(
-        controller: _pageController,
-        physics: const NeverScrollableScrollPhysics(),
-        itemCount: _screens.length,
-        itemBuilder: (context, index) => RepaintBoundary(child: _screens[index]),
+      // Only the open tab is kept, so Beranda hides its amounts again on
+      // every visit.
+      body: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 320),
+        switchInCurve: kMotionCurve,
+        switchOutCurve: Curves.easeInCubic,
+        layoutBuilder: (current, previous) => Stack(fit: StackFit.expand, children: [...previous, ?current]),
+        // The new tab comes from the side it's on in the bar; the old one
+        // leaves the other way.
+        transitionBuilder: (child, animation) {
+          final side = child.key == ValueKey(_index) ? _direction : -_direction;
+          return FadeTransition(
+            opacity: animation,
+            child: SlideTransition(
+              position: Tween(begin: Offset(0.3 * side, 0), end: Offset.zero).animate(animation),
+              child: child,
+            ),
+          );
+        },
+        child: KeyedSubtree(key: ValueKey(_index), child: _screens[_index]),
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
-        onDestinationSelected: _goTo,
+        onDestinationSelected: (i) => setState(() {
+          if (i == _index) return;
+          _direction = i > _index ? 1 : -1;
+          _index = i;
+        }),
         destinations: const [
           NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Transaksi'),
           NavigationDestination(icon: Icon(Icons.local_taxi_outlined), selectedIcon: Icon(Icons.local_taxi), label: 'Grab'),

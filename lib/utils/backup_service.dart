@@ -107,6 +107,7 @@ class BackupService {
         'colorValue': c.colorValue,
         'iconCodePoint': c.iconCodePoint,
         'isDefault': c.isDefault,
+        'isHidden': c.isHidden,
       };
 
   static CategoryModel _categoryFromMap(Map<String, dynamic> m) => CategoryModel(
@@ -116,6 +117,7 @@ class BackupService {
         colorValue: m['colorValue'] as int,
         iconCodePoint: m['iconCodePoint'] as int,
         isDefault: m['isDefault'] as bool? ?? false,
+        isHidden: m['isHidden'] as bool? ?? false,
       );
 
   static Map<String, dynamic> _transactionToMap(TransactionModel t) => {
@@ -135,6 +137,7 @@ class BackupService {
         'isTransfer': t.isTransfer,
         'isOffline': t.isOffline,
         'tripCount': t.tripCount,
+        'foodData': t.foodData,
       };
 
   static TransactionModel _transactionFromMap(Map<String, dynamic> m) => TransactionModel(
@@ -154,6 +157,7 @@ class BackupService {
         isTransfer: m['isTransfer'] as bool? ?? false,
         isOffline: m['isOffline'] as bool?,
         tripCount: (m['tripCount'] as num?)?.toInt(),
+        foodData: m['foodData'] as String?,
       );
 
   static Map<String, dynamic> _walletToMap(WalletModel w) => {

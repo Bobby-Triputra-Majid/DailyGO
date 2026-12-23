@@ -37,7 +37,30 @@ class DisplayEntry {
   int get tripCount => primary.tripCount ?? 1;
 
   /// Whether this is a Grab slot entry rather than a single trip.
-  bool get isGrabSlot => primary.tripCount != null;
+  bool get isGrabSlot => primary.tripCount != null && !isGrabFood;
+
+  /// Whether this is a GrabFood trip (counts one trip per delivery point).
+  /// A single dompet's history can hold only the trip's side rows (bill,
+  /// parking, coins), without the main one — those are recognised by their
+  /// automatic note.
+  bool get isGrabFood =>
+      primary.foodData != null ||
+      (groupLabel == 'Trip Grab' &&
+          transactions.every((t) => t.billedAmount == null) &&
+          transactions.any((t) => t.note?.contains('GrabFood') ?? false));
+
+  /// Whether this belongs to one Grab trip. Its dompet transfers (bill,
+  /// coins) may be hidden from the current list, so even a single visible
+  /// row must be edited/deleted as the whole trip.
+  bool get isGrabTrip => groupId != null && groupLabel == 'Trip Grab';
+
+  /// Name shown for a grouped row, null when it isn't one. 'Trip Grab' is
+  /// only the stored tag shared by every Grab row, never shown as is.
+  String? get groupTitle {
+    if (groupId == null) return null;
+    if (groupLabel != 'Trip Grab') return groupLabel;
+    return isGrabFood ? 'GrabFood' : 'GrabBike';
+  }
 
   DateTime get date => primary.date;
   String? get groupLabel => primary.groupLabel;
@@ -51,6 +74,12 @@ class DisplayEntry {
   double get totalAmount =>
       transactions.fold(0.0, (sum, t) => sum + (t.type == TxType.income ? t.amount : -t.amount));
 }
+
+/// Running costs of Grab work: BBM, and Makan or Servis recorded from the
+/// Grab tab. Not tied to one trip.
+bool isGrabRunningCost(TransactionModel t) =>
+    t.categoryId == 'bensin_grab' ||
+    (t.groupLabel == 'Trip Grab' && (t.categoryId == 'makan' || t.categoryId == 'servis'));
 
 /// [transactions] must already be sorted (typically newest first).
 List<DisplayEntry> groupTransactions(List<TransactionModel> transactions) {

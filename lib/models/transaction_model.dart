@@ -66,6 +66,10 @@ class TransactionModel extends HiveObject {
   /// ordinary single trip (which counts as 1) and every other transaction.
   int? tripCount;
 
+  /// Only set on the main row of a GrabFood trip — the entered details
+  /// (deliveries, parking, ...) as JSON. See FoodOrder in food_order.dart.
+  String? foodData;
+
   TransactionModel({
     required this.id,
     required this.type,
@@ -83,6 +87,7 @@ class TransactionModel extends HiveObject {
     this.isTransfer = false,
     this.isOffline,
     this.tripCount,
+    this.foodData,
   });
 }
 
@@ -113,13 +118,14 @@ class TransactionModelAdapter extends TypeAdapter<TransactionModel> {
       isTransfer: fields[13] as bool? ?? false,
       isOffline: fields[14] as bool?,
       tripCount: fields[15] as int?,
+      foodData: fields[16] as String?,
     );
   }
 
   @override
   void write(BinaryWriter writer, TransactionModel obj) {
     writer
-      ..writeByte(16)
+      ..writeByte(17)
       ..writeByte(0)
       ..write(obj.id)
       ..writeByte(1)
@@ -151,6 +157,8 @@ class TransactionModelAdapter extends TypeAdapter<TransactionModel> {
       ..writeByte(14)
       ..write(obj.isOffline)
       ..writeByte(15)
-      ..write(obj.tripCount);
+      ..write(obj.tripCount)
+      ..writeByte(16)
+      ..write(obj.foodData);
   }
 }

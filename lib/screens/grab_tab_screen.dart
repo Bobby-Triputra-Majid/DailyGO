@@ -9,11 +9,15 @@ import '../utils/date_period.dart';
 import '../utils/grouping.dart';
 import '../widgets/amount_field.dart';
 import '../widgets/gradient_stat_card.dart';
+import '../widgets/motion.dart';
 import '../widgets/period_selector.dart';
+import '../widgets/entry_list.dart';
 import '../widgets/transaction_tile.dart';
 import 'add_transaction_screen.dart';
 import 'grab_entry_screen.dart';
+import 'grab_food_entry_screen.dart';
 import 'grab_fuel_entry_screen.dart';
+import 'grab_service_entry_screen.dart';
 
 /// Dedicated tab for Grab trips: quick access to add a trip or a
 /// Grab-related fuel expense, see how much was earned/spent in the
@@ -29,7 +33,7 @@ class GrabTabScreen extends StatefulWidget {
   State<GrabTabScreen> createState() => _GrabTabScreenState();
 }
 
-class _GrabTabScreenState extends State<GrabTabScreen> {
+class _GrabTabScreenState extends State<GrabTabScreen> with SingleTickerProviderStateMixin {
   PeriodType _periodType = PeriodType.day;
   DateTime _anchor = nowWib();
 
@@ -41,10 +45,30 @@ class _GrabTabScreenState extends State<GrabTabScreen> {
   /// the real net after BBM + Makan.
   bool _includeCostsInNet = false;
 
+  /// Drives the + button's Bike/Food bubbles: 0 = hidden, 1 = shown.
+  late final AnimationController _addAnim = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 260),
+    reverseDuration: const Duration(milliseconds: 180),
+  );
+
+  void _toggleAdd() => _addAnim.isForwardOrCompleted ? _addAnim.reverse() : _addAnim.forward();
+
+  @override
+  void dispose() {
+    _addAnim.dispose();
+    super.dispose();
+  }
+
+  /// Costs that belong to one trip itself: Grab's cut, and GrabFood
+  /// parking nobody paid back.
+  static bool _isTripCost(TransactionModel t) => t.categoryId == 'biaya_admin' || t.categoryId == 'parkir';
+
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<FinanceProvider>();
     final range = PeriodUtils.rangeFor(_periodType, _anchor);
+    final listId = (range.start, _periodType);
     final txsInRange = provider.transactionsInRange(range);
     // 'biaya_admin' (Grab's commission on a cash trip with a system cut)
     // is included here too, purely so grouping nets it against the
@@ -54,28 +78,28 @@ class _GrabTabScreenState extends State<GrabTabScreen> {
     // exact category, so the stat card above isn't affected by this.
     final grabTxs = txsInRange
         .where((t) =>
-            t.groupLabel == 'Trip Grab' && (t.categoryId == 'grab' || t.categoryId == 'tip' || t.categoryId == 'biaya_admin'))
+            t.groupLabel == 'Trip Grab' && (t.categoryId == 'grab' || t.categoryId == 'tip' || _isTripCost(t)))
         .toList();
     final fuelTxs = txsInRange.where((t) => t.categoryId == 'bensin_grab').toList();
     // "Makan" recorded from a Trip Grab entry is a Grab work cost, so it's
     // tagged the same way and lives here — not on Beranda's quick list —
     // and comes out of Pendapatan Bersih below.
     final makanTxs = txsInRange.where((t) => t.categoryId == 'makan' && t.groupLabel == 'Trip Grab').toList();
+    final serviceTxs = txsInRange.where((t) => t.categoryId == 'servis' && t.groupLabel == 'Trip Grab').toList();
     final tripEntries = groupTransactions(grabTxs);
     final fuelEntries = groupTransactions(fuelTxs);
     final makanEntries = groupTransactions(makanTxs);
+    final serviceEntries = groupTransactions(serviceTxs);
 
     final fareTotal = grabTxs.where((t) => t.categoryId == 'grab').fold(0.0, (s, t) => s + t.amount);
     final tipTotal = grabTxs.where((t) => t.categoryId == 'tip').fold(0.0, (s, t) => s + t.amount);
-    final adminFeeTotal = grabTxs.where((t) => t.categoryId == 'biaya_admin').fold(0.0, (s, t) => s + t.amount);
-    final fuelTotal = fuelTxs.fold(0.0, (s, t) => s + t.amount);
-    final makanTotal = makanTxs.fold(0.0, (s, t) => s + t.amount);
+    final adminFeeTotal = grabTxs.where(_isTripCost).fold(0.0, (s, t) => s + t.amount);
+    final costTotal = txsInRange.where(isGrabRunningCost).fold(0.0, (s, t) => s + t.amount);
     // Grab's commission always comes out — unlike BBM/Makan, it's a direct
     // cost of the trip itself, not a lump sum that would distort a single
     // day — so it's subtracted regardless of the eye toggle, and also shown
     // as its own stat chip below so the gap from Ongkos+Tip isn't a mystery.
-    final netTotal = fareTotal + tipTotal - adminFeeTotal - (_includeCostsInNet ? (fuelTotal + makanTotal) : 0);
-    final colorScheme = Theme.of(context).colorScheme;
+    final netTotal = fareTotal + tipTotal - adminFeeTotal - (_includeCostsInNet ? costTotal : 0);
 
     // Net total for the equivalent previous period (e.g. yesterday, for
     // the "stonk" up/down trend badge on the card).
@@ -84,19 +108,16 @@ class _GrabTabScreenState extends State<GrabTabScreen> {
     final previousGrabTxs = previousTxs
         .where((t) => t.groupLabel == 'Trip Grab' && (t.categoryId == 'grab' || t.categoryId == 'tip'))
         .toList();
-    final previousFuelTotal = previousTxs.where((t) => t.categoryId == 'bensin_grab').fold(0.0, (s, t) => s + t.amount);
-    final previousMakanTotal = previousTxs
-        .where((t) => t.categoryId == 'makan' && t.groupLabel == 'Trip Grab')
-        .fold(0.0, (s, t) => s + t.amount);
+    final previousCostTotal = previousTxs.where(isGrabRunningCost).fold(0.0, (s, t) => s + t.amount);
     final previousAdminFeeTotal = previousTxs
-        .where((t) => t.categoryId == 'biaya_admin' && t.groupLabel == 'Trip Grab')
+        .where((t) => _isTripCost(t) && t.groupLabel == 'Trip Grab')
         .fold(0.0, (s, t) => s + t.amount);
     final previousFareTotal = previousGrabTxs.where((t) => t.categoryId == 'grab').fold(0.0, (s, t) => s + t.amount);
     final previousTipTotal = previousGrabTxs.where((t) => t.categoryId == 'tip').fold(0.0, (s, t) => s + t.amount);
     final previousNetTotal = previousFareTotal +
         previousTipTotal -
         previousAdminFeeTotal -
-        (_includeCostsInNet ? (previousFuelTotal + previousMakanTotal) : 0);
+        (_includeCostsInNet ? previousCostTotal : 0);
 
     return Scaffold(
       appBar: AppBar(
@@ -109,6 +130,14 @@ class _GrabTabScreenState extends State<GrabTabScreen> {
               onPressed: () => _showMakanSheet(context, provider),
             ),
           IconButton(
+            tooltip: 'Servis Motor',
+            icon: const Icon(Icons.build_outlined),
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const GrabServiceEntryScreen()),
+            ),
+          ),
+          IconButton(
             tooltip: 'Isi BBM',
             icon: const Icon(Icons.local_gas_station_outlined),
             onPressed: () => Navigator.push(
@@ -119,194 +148,214 @@ class _GrabTabScreenState extends State<GrabTabScreen> {
           const SizedBox(width: 4),
         ],
       ),
-      floatingActionButton: FloatingActionButton(
-        heroTag: 'fab_grab_add',
-        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const GrabEntryScreen())),
-        child: const Icon(Icons.add),
-      ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
-        children: [
-          PeriodSelector(
-            type: _periodType,
-            range: range,
-            onTypeChanged: (t) => setState(() => _periodType = t),
-            onPrev: () => setState(() => _anchor = PeriodUtils.shift(_periodType, _anchor, -1)),
-            onNext: () => setState(() => _anchor = PeriodUtils.shift(_periodType, _anchor, 1)),
-            onToday: () => setState(() => _anchor = nowWib()),
-          ),
-          const SizedBox(height: 16),
-          GradientStatCard(
-            title: 'Pendapatan Bersih',
-            mainValue: netTotal,
-            previousValue: previousNetTotal,
-            subtitle: _includeCostsInNet
-                ? '${totalTrips(tripEntries)} trip · termasuk BBM & Makan'
-                : '${totalTrips(tripEntries)} trip · belum termasuk BBM & Makan',
-            toggleOn: _includeCostsInNet,
-            onToggle: () => setState(() => _includeCostsInNet = !_includeCostsInNet),
-            toggleTooltip: _includeCostsInNet
-                ? 'Tanpa BBM & Makan'
-                : 'Dikurangi BBM & Makan',
-            stats: [
-              // Shown net of Biaya Admin (Grab's commission) so this chip
-              // plus Tip always adds up to Pendapatan Bersih above, instead
-              // of the gross fare leaving an unexplained gap.
-              StatItemData(
-                icon: Icons.local_taxi,
-                label: 'Ongkos',
-                value: fareTotal - adminFeeTotal,
-                color: kStatIncomeColor,
+      floatingActionButton: AnimatedBuilder(
+        animation: _addAnim,
+        builder: (context, _) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            if (!_addAnim.isDismissed) ...[
+              _addBubble('Food', Icons.fastfood_outlined, Colors.deepOrange, 0.25, const GrabFoodEntryScreen()),
+              const SizedBox(height: 10),
+              _addBubble('Bike', Icons.two_wheeler, Colors.green.shade700, 0, const GrabEntryScreen()),
+              const SizedBox(height: 14),
+            ],
+            PressScale(
+              child: FloatingActionButton(
+                heroTag: 'fab_grab_add',
+                tooltip: _addAnim.isForwardOrCompleted ? 'Tutup' : 'Tambah Trip',
+                onPressed: _toggleAdd,
+                // An eighth of a turn makes the + an x.
+                child: RotationTransition(
+                  turns: Tween(begin: 0.0, end: 0.125).animate(CurvedAnimation(parent: _addAnim, curve: Curves.easeOutCubic)),
+                  child: const Icon(Icons.add),
+                ),
               ),
-              StatItemData(icon: Icons.card_giftcard, label: 'Tip', value: tipTotal, color: kStatIncomeColor),
-              StatItemData(
-                icon: Icons.arrow_upward,
-                label: 'Pengeluaran',
-                value: _includeCostsInNet ? (fuelTotal + makanTotal) : 0,
-                color: kStatExpenseColor,
+            ),
+          ],
+        ),
+      ),
+      body: Stack(
+        children: [
+          CustomScrollView(
+            slivers: [
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
+                sliver: SliverMainAxisGroup(
+                  slivers: [
+                    SliverList.list(
+                      children: [
+                      PeriodSelector(
+                        type: _periodType,
+                        range: range,
+                        onTypeChanged: (t) => setState(() => _periodType = t),
+                        onPrev: () => setState(() => _anchor = PeriodUtils.shift(_periodType, _anchor, -1)),
+                        onNext: () => setState(() => _anchor = PeriodUtils.shift(_periodType, _anchor, 1)),
+                        onToday: () => setState(() => _anchor = nowWib()),
+                      ),
+                      const SizedBox(height: 16),
+                      GradientStatCard(
+                        title: 'Pendapatan Bersih',
+                        mainValue: netTotal,
+                        previousValue: previousNetTotal,
+                        subtitle: '${totalTrips(tripEntries)} trip',
+                        toggleOn: _includeCostsInNet,
+                        onToggle: () => setState(() => _includeCostsInNet = !_includeCostsInNet),
+                        toggleTooltip: _includeCostsInNet
+                            ? 'Tanpa biaya'
+                            : 'Dikurangi BBM, makan & servis',
+                        stats: [
+                          // Shown net of Biaya Admin (Grab's commission) so this chip
+                          // plus Tip always adds up to Pendapatan Bersih above, instead
+                          // of the gross fare leaving an unexplained gap.
+                          StatItemData(
+                            icon: Icons.local_taxi,
+                            label: 'Ongkos',
+                            value: fareTotal - adminFeeTotal,
+                            color: kStatIncomeColor,
+                          ),
+                          StatItemData(icon: Icons.card_giftcard, label: 'Tip', value: tipTotal, color: kStatIncomeColor),
+                          StatItemData(
+                            icon: Icons.arrow_upward,
+                            label: 'Biaya',
+                            value: _includeCostsInNet ? costTotal : 0,
+                            color: kStatExpenseColor,
+                          ),
+                        ],
+                      ),
+                        const SizedBox(height: 8),
+                        const SectionTitle('Daftar Trip'),
+                        if (tripEntries.isEmpty) const EmptyNote('Belum ada trip', icon: Icons.two_wheeler),
+                      ],
+                    ),
+                    if (tripEntries.isNotEmpty)
+                      LazyEntryCard(
+                        id: listId,
+                        entries: tripEntries,
+                        tile: (e) => _tripTile(provider, e),
+                      ),
+                    for (final (title, entries, onDelete) in [
+                      ('BBM', fuelEntries, _confirmDeleteFuel),
+                      ('Makan', makanEntries, _confirmDeleteMakan),
+                      ('Servis', serviceEntries, _confirmDeleteService),
+                    ])
+                      if (entries.isNotEmpty) ...[
+                        SliverToBoxAdapter(
+                          child: Padding(padding: const EdgeInsets.only(top: 8), child: SectionTitle(title)),
+                        ),
+                        LazyEntryCard(
+                          id: (title, listId),
+                          entries: entries,
+                          tile: (e) => TransactionTile(
+                            entry: e,
+                            categoryResolver: provider.categoryById,
+                            onTap: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(builder: (_) => AddTransactionScreen(existing: e.primary)),
+                            ),
+                            onDelete: () => onDelete(context, provider, e),
+                          ),
+                        ),
+                      ],
+                  ],
+                ),
               ),
             ],
           ),
-          const SizedBox(height: 20),
-          Text('Daftar Trip', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 8),
-          if (tripEntries.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 24),
-              child: Center(
-                child: Text('Belum ada trip', style: TextStyle(color: colorScheme.onSurfaceVariant)),
-              ),
-            )
-          else
-            Card(
-              margin: EdgeInsets.zero,
-              child: Column(
-                children: tripEntries.map((e) {
-                  final note = _tripTrailingNote(e);
-                  return TransactionTile(
-                    entry: e,
-                    categoryResolver: provider.categoryById,
-                    onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => GrabEntryScreen(existing: e)),
-                    ),
-                    onDelete: () => _confirmDeleteTrip(context, provider, e),
-                    titleBadge: _paymentBadge(e),
-                    trailingNote: note?.$1,
-                    trailingNoteIcon: note?.$2,
-                    trailingNoteColor: note?.$3,
-                  );
-                }).toList(),
+          // Tapping anywhere else closes the bubbles.
+          Positioned.fill(
+            child: AnimatedBuilder(
+              animation: _addAnim,
+              builder: (context, child) => IgnorePointer(ignoring: !_addAnim.isForwardOrCompleted, child: child),
+              child: GestureDetector(
+                onTap: _addAnim.reverse,
+                child: FadeTransition(opacity: _addAnim, child: const ColoredBox(color: Colors.black26)),
               ),
             ),
-          const SizedBox(height: 20),
-          Text('BBM Grab', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 8),
-          if (fuelEntries.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 24),
-              child: Center(
-                child: Text('Belum ada BBM', style: TextStyle(color: colorScheme.onSurfaceVariant)),
-              ),
-            )
-          else
-            Card(
-              margin: EdgeInsets.zero,
-              child: Column(
-                children: fuelEntries
-                    .map((e) => TransactionTile(
-                          entry: e,
-                          categoryResolver: provider.categoryById,
-                          onTap: () => Navigator.push(
-                            context,
-                            MaterialPageRoute(builder: (_) => AddTransactionScreen(existing: e.primary)),
-                          ),
-                          onDelete: () => _confirmDeleteFuel(context, provider, e),
-                        ))
-                    .toList(),
-              ),
-            ),
-          const SizedBox(height: 20),
-          Text('Makan', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 8),
-          if (makanEntries.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 24),
-              child: Center(
-                child: Text('Belum ada catatan makan', style: TextStyle(color: colorScheme.onSurfaceVariant)),
-              ),
-            )
-          else
-            Card(
-              margin: EdgeInsets.zero,
-              child: Column(
-                children: makanEntries
-                    .map((e) => TransactionTile(
-                          entry: e,
-                          categoryResolver: provider.categoryById,
-                          onTap: () => Navigator.push(
-                            context,
-                            MaterialPageRoute(builder: (_) => AddTransactionScreen(existing: e.primary)),
-                          ),
-                          onDelete: () => _confirmDeleteMakan(context, provider, e),
-                        ))
-                    .toList(),
-              ),
-            ),
+          ),
         ],
       ),
     );
   }
 
-  /// Tunai/Non-Tunai pill shown right next to the trip's title — green for
-  /// cash, blue for non-cash — so it doesn't add extra height to the card.
-  /// Trips recorded before this field existed have no [isCash] data, so
-  /// they just show no pill.
-  Widget? _paymentBadge(DisplayEntry e) {
-    if (e.isGrabSlot) {
-      return Padding(
-        padding: const EdgeInsets.only(left: 6),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-          decoration: BoxDecoration(color: Colors.deepPurple, borderRadius: BorderRadius.circular(8)),
-          child: Text(
-            'Slot · ${e.tripCount} trip',
-            style: const TextStyle(fontSize: 10, color: Colors.white, fontWeight: FontWeight.w600),
-          ),
+  Widget _tripTile(FinanceProvider provider, DisplayEntry e) {
+    final note = _tripTrailingNote(e);
+    return TransactionTile(
+      entry: e,
+      categoryResolver: provider.categoryById,
+      onTap: () => Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => e.isGrabFood ? GrabFoodEntryScreen(existing: e) : GrabEntryScreen(existing: e),
         ),
-      );
-    }
-    final isCash = e.primary.isCash;
-    if (isCash == null) return null;
-    final isOffline = e.primary.isOffline ?? false;
-    final color = isCash ? Colors.green : Colors.blue;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(left: 6),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-            decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(8)),
-            child: Text(
-              isCash ? 'Tunai' : 'Non-Tunai',
-              style: const TextStyle(fontSize: 10, color: Colors.white, fontWeight: FontWeight.w600),
-            ),
-          ),
-        ),
-        if (isOffline)
-          Padding(
-            padding: const EdgeInsets.only(left: 6),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-              decoration: BoxDecoration(color: Colors.orange.shade700, borderRadius: BorderRadius.circular(8)),
-              child: const Text(
-                'Offline',
-                style: TextStyle(fontSize: 10, color: Colors.white, fontWeight: FontWeight.w600),
+      ),
+      onDelete: () => _confirmDeleteTrip(context, provider, e),
+      titleBadge: _paymentBadge(e),
+      trailingNote: note?.$1,
+      trailingNoteIcon: note?.$2,
+      trailingNoteColor: note?.$3,
+    );
+  }
+
+  /// One choice of the + button. Every bubble has the same fixed size;
+  /// [delay] (0-1) staggers when it slides in.
+  Widget _addBubble(String label, IconData icon, Color color, double delay, Widget screen) {
+    final scheme = Theme.of(context).colorScheme;
+    final t = CurvedAnimation(parent: _addAnim, curve: Interval(delay, 1, curve: Curves.easeOutCubic));
+    return FadeTransition(
+      opacity: t,
+      child: SlideTransition(
+        position: Tween(begin: const Offset(0, 0.4), end: Offset.zero).animate(t),
+        child: SizedBox(
+          width: 116,
+          height: 48,
+          child: Material(
+            color: scheme.surface,
+            elevation: 2,
+            borderRadius: BorderRadius.circular(24),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () {
+                _addAnim.reverse();
+                Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
+              },
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 18),
+                child: Row(
+                  children: [
+                    Icon(icon, size: 20, color: color),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(label, maxLines: 1, style: const TextStyle(fontSize: 15)),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  /// Pill right next to the trip's title: Gabungan, Slot, or how it was
+  /// paid. Trips recorded before [TransactionModel.isCash] existed have none.
+  Widget? _paymentBadge(DisplayEntry e) {
+    final isCash = e.primary.isCash;
+    final pills = [
+      if (e.isGrabFood && e.tripCount > 1)
+        const SolidPill('Gabungan', Colors.deepOrange)
+      else if (e.isGrabSlot)
+        SolidPill('Slot · ${e.tripCount} trip', Colors.deepPurple)
+      else if (isCash != null) ...[
+        isCash ? const SolidPill('Tunai', Colors.green) : const SolidPill('Non-Tunai', Colors.blue),
+        if (e.primary.isOffline ?? false) const SolidPill('Offline', Colors.orange),
       ],
+    ];
+    if (pills.isEmpty) return null;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [for (final p in pills) Padding(padding: const EdgeInsets.only(left: 6), child: p)],
     );
   }
 
@@ -357,33 +406,26 @@ class _GrabTabScreenState extends State<GrabTabScreen> {
     return confirmed ?? false;
   }
 
-  Future<bool> _confirmDeleteMakan(BuildContext context, FinanceProvider provider, DisplayEntry entry) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Hapus Catatan'),
-        content: const Text('Hapus biaya makan ini?'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
-          TextButton(
-            onPressed: () {
-              provider.deleteTransaction(entry.primary.id);
-              Navigator.pop(ctx, true);
-            },
-            child: const Text('Hapus', style: TextStyle(color: Colors.red)),
-          ),
-        ],
-      ),
-    );
-    return confirmed ?? false;
-  }
+  Future<bool> _confirmDeleteMakan(BuildContext context, FinanceProvider provider, DisplayEntry entry) =>
+      _confirmDeleteCost(context, provider, entry, 'Hapus biaya makan ini?');
 
-  Future<bool> _confirmDeleteFuel(BuildContext context, FinanceProvider provider, DisplayEntry entry) async {
+  Future<bool> _confirmDeleteFuel(BuildContext context, FinanceProvider provider, DisplayEntry entry) =>
+      _confirmDeleteCost(context, provider, entry, 'Hapus catatan BBM ini?');
+
+  Future<bool> _confirmDeleteService(BuildContext context, FinanceProvider provider, DisplayEntry entry) =>
+      _confirmDeleteCost(context, provider, entry, 'Hapus catatan servis ini?');
+
+  Future<bool> _confirmDeleteCost(
+    BuildContext context,
+    FinanceProvider provider,
+    DisplayEntry entry,
+    String question,
+  ) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Hapus Catatan'),
-        content: const Text('Hapus catatan BBM ini?'),
+        content: Text(question),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
           TextButton(
@@ -400,11 +442,9 @@ class _GrabTabScreenState extends State<GrabTabScreen> {
   }
 }
 
-/// Quick "Catat Makan" sheet opened from the Grab tab's app bar — unlike
-/// the once-a-day checkbox inside a trip entry, this can be used as many
-/// times a day as needed (e.g. logging a separate meal later in the
-/// shift), and books straight to the "makan" category under "Trip Grab"
-/// like any other Grab-related cost.
+/// Quick "Catat Makan" sheet opened from the Grab tab's app bar, usable as
+/// many times a day as needed. Books straight to the "makan" category
+/// under "Trip Grab" like any other Grab-related cost.
 class _MakanQuickSheet extends StatefulWidget {
   final FinanceProvider provider;
 
@@ -461,7 +501,7 @@ class _MakanQuickSheetState extends State<_MakanQuickSheet> {
                   onPressed: _telurCount > 1 ? () => setState(() => _telurCount--) : null,
                   icon: const Icon(Icons.remove_circle_outline),
                 ),
-                Text('$_telurCount', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                Text('$_telurCount', style: const TextStyle(fontSize: 15)),
                 IconButton(
                   onPressed: () => setState(() => _telurCount++),
                   icon: const Icon(Icons.add_circle_outline),
@@ -472,7 +512,7 @@ class _MakanQuickSheetState extends State<_MakanQuickSheet> {
           if (total > 0)
             Align(
               alignment: Alignment.centerRight,
-              child: Text('Total: ${formatRupiah(total)}', style: const TextStyle(fontWeight: FontWeight.w600)),
+              child: Text('Total: ${formatRupiah(total)}'),
             ),
           const SizedBox(height: 16),
           FilledButton(

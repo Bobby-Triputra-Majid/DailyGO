@@ -50,7 +50,7 @@ class _CategoryEditScreenState extends State<CategoryEditScreen> {
             decoration: const InputDecoration(labelText: 'Nama Kategori'),
           ),
           const SizedBox(height: 20),
-          const Text('Jenis', style: TextStyle(fontWeight: FontWeight.w600)),
+          const Text('Jenis'),
           const SizedBox(height: 8),
           SegmentedButton<TxType>(
             segments: const [
@@ -61,7 +61,7 @@ class _CategoryEditScreenState extends State<CategoryEditScreen> {
             onSelectionChanged: (s) => setState(() => _type = s.first),
           ),
           const SizedBox(height: 20),
-          const Text('Ikon', style: TextStyle(fontWeight: FontWeight.w600)),
+          const Text('Ikon'),
           const SizedBox(height: 8),
           Wrap(
             spacing: 10,
@@ -80,7 +80,7 @@ class _CategoryEditScreenState extends State<CategoryEditScreen> {
             }).toList(),
           ),
           const SizedBox(height: 20),
-          const Text('Warna', style: TextStyle(fontWeight: FontWeight.w600)),
+          const Text('Warna'),
           const SizedBox(height: 8),
           Wrap(
             spacing: 10,

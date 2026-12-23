@@ -4,7 +4,10 @@ import '../models/debt_model.dart';
 import '../providers/asset_provider.dart';
 import '../providers/finance_provider.dart';
 import '../utils/currency_formatter.dart';
+import '../widgets/entry_list.dart';
+import '../widgets/form_parts.dart';
 import '../widgets/gradient_stat_card.dart';
+import '../widgets/motion.dart';
 import 'debt_entry_screen.dart';
 import 'debt_person_screen.dart';
 
@@ -32,7 +35,6 @@ class _PiutangScreenState extends State<PiutangScreen> {
   @override
   Widget build(BuildContext context) {
     final assetProvider = context.watch<AssetProvider>();
-    final colorScheme = Theme.of(context).colorScheme;
     final isPiutang = _direction == DebtDirection.theyOweMe;
 
     final total = isPiutang ? assetProvider.totalReceivable : assetProvider.totalPayable;
@@ -57,70 +59,50 @@ class _PiutangScreenState extends State<PiutangScreen> {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton(
-        heroTag: 'fab_piutang',
-        onPressed: () => Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (_) => DebtEntryScreen(initialDirection: _direction),
+      floatingActionButton: PressScale(
+        child: FloatingActionButton(
+          heroTag: 'fab_piutang',
+          onPressed: () => Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => DebtEntryScreen(initialDirection: _direction),
+            ),
           ),
+          child: const Icon(Icons.add),
         ),
-        child: const Icon(Icons.add),
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
         children: [
-          TextField(
-            controller: _searchCtrl,
-            onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
-            decoration: InputDecoration(
-              hintText: 'Cari nama',
-              prefixIcon: const Icon(Icons.search),
-              suffixIcon: _query.isEmpty
-                  ? null
-                  : IconButton(
-                      icon: const Icon(Icons.close),
-                      onPressed: () => setState(() {
-                        _searchCtrl.clear();
-                        _query = '';
-                      }),
-                    ),
-            ),
+          PillToggle<DebtDirection>(
+            options: const {DebtDirection.iOweThem: 'Utang', DebtDirection.theyOweMe: 'Piutang'},
+            value: _direction,
+            onChanged: (v) => setState(() => _direction = v),
           ),
-          const SizedBox(height: 12),
-          SegmentedButton<DebtDirection>(
-            showSelectedIcon: false,
-            segments: const [
-              ButtonSegment(value: DebtDirection.iOweThem, label: Text('Utang'), icon: Icon(Icons.call_made)),
-              ButtonSegment(value: DebtDirection.theyOweMe, label: Text('Piutang'), icon: Icon(Icons.call_received)),
-            ],
-            selected: {_direction},
-            onSelectionChanged: (s) => setState(() => _direction = s.first),
+          const SizedBox(height: 14),
+          GradientStatCard(
+            title: isPiutang ? 'Belum dibayar ke kamu' : 'Belum kamu bayar',
+            mainValue: total,
+            subtitle: people.isEmpty || _query.isNotEmpty ? null : '${people.length} orang',
           ),
           const SizedBox(height: 16),
-          GradientStatCard(
-            title: isPiutang ? 'Piutang' : 'Utang',
-            mainValue: total,
-            stats: const [],
+          SearchField(
+            controller: _searchCtrl,
+            hint: 'Cari nama',
+            onChanged: (q) => setState(() => _query = q),
           ),
-          const SizedBox(height: 20),
-          if (people.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 24),
-              child: Center(
-                child: Text(
+          const SizedBox(height: 14),
+          SmoothSwap(
+            id: _direction,
+            child: people.isEmpty
+            ? EmptyNote(
                   _query.isNotEmpty
                       ? 'Tidak ada nama yang cocok'
                       : (isPiutang ? 'Belum ada piutang' : 'Belum ada utang'),
-                  style: TextStyle(color: colorScheme.onSurfaceVariant),
-                ),
-              ),
+              icon: Icons.handshake_outlined,
             )
-          else
-            Card(
-              margin: EdgeInsets.zero,
-              child: Column(
-                children: people
+: EntryCard(
+              children: people
                     .map((p) => _PersonBubble(
                           summary: p,
                           direction: _direction,
@@ -131,8 +113,8 @@ class _PiutangScreenState extends State<PiutangScreen> {
                           onDelete: () => confirmDeletePerson(context, assetProvider, p.personName),
                         ))
                     .toList(),
-              ),
             ),
+          ),
         ],
       ),
     );
@@ -161,7 +143,6 @@ class _PiutangRiwayatScreenState extends State<PiutangRiwayatScreen> {
   @override
   Widget build(BuildContext context) {
     final assetProvider = context.watch<AssetProvider>();
-    final colorScheme = Theme.of(context).colorScheme;
 
     var people = assetProvider.debtsByPerson.where((p) => !p.hasUnpaid).toList();
     if (_query.isNotEmpty) {
@@ -173,39 +154,20 @@ class _PiutangRiwayatScreenState extends State<PiutangRiwayatScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: [
-          TextField(
+          SearchField(
             controller: _searchCtrl,
-            onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
-            decoration: InputDecoration(
-              hintText: 'Cari nama',
-              prefixIcon: const Icon(Icons.search),
-              suffixIcon: _query.isEmpty
-                  ? null
-                  : IconButton(
-                      icon: const Icon(Icons.close),
-                      onPressed: () => setState(() {
-                        _searchCtrl.clear();
-                        _query = '';
-                      }),
-                    ),
-            ),
+            hint: 'Cari nama',
+            onChanged: (q) => setState(() => _query = q),
           ),
           const SizedBox(height: 16),
           if (people.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 24),
-              child: Center(
-                child: Text(
+            EmptyNote(
                   _query.isEmpty ? 'Belum ada riwayat' : 'Tidak ada nama yang cocok',
-                  style: TextStyle(color: colorScheme.onSurfaceVariant),
-                ),
-              ),
+              icon: Icons.handshake_outlined,
             )
           else
-            Card(
-              margin: EdgeInsets.zero,
-              child: Column(
-                children: people
+            EntryCard(
+              children: people
                     .map((p) => _PersonBubble(
                           summary: p,
                           onTap: () => Navigator.push(
@@ -215,7 +177,6 @@ class _PiutangRiwayatScreenState extends State<PiutangRiwayatScreen> {
                           onDelete: () => confirmDeletePerson(context, assetProvider, p.personName),
                         ))
                     .toList(),
-              ),
             ),
         ],
       ),
@@ -282,8 +243,6 @@ class _PersonBubble extends StatelessWidget {
       trailingColor = colorScheme.onSurfaceVariant;
     }
 
-    final subtitle = summary.entries.length == 1 ? '1 transaksi' : '${summary.entries.length} transaksi';
-
     return Dismissible(
       key: ValueKey(summary.personName),
       direction: DismissDirection.endToStart,
@@ -297,15 +256,20 @@ class _PersonBubble extends StatelessWidget {
         onDelete();
         return false;
       },
-      child: ListTile(
+      child: EntryRow(
         onTap: onTap,
-        leading: CircleAvatar(
-          backgroundColor: colorScheme.primaryContainer,
-          child: Text(initial, style: TextStyle(color: colorScheme.onPrimaryContainer, fontWeight: FontWeight.bold)),
+        icon: Icons.person_outline,
+        color: trailingColor,
+        leading: Container(
+          width: 42,
+          height: 42,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(color: colorScheme.primaryContainer, borderRadius: BorderRadius.circular(13)),
+          child: Text(initial, style: TextStyle(fontSize: 18, color: colorScheme.onPrimaryContainer)),
         ),
-        title: Text(summary.personName),
-        subtitle: Text(subtitle),
-        trailing: Text(trailingText, style: TextStyle(color: trailingColor, fontWeight: FontWeight.bold)),
+        title: summary.personName,
+        subtitle: '${summary.entries.length} transaksi',
+        trailing: Text(trailingText, style: TextStyle(fontSize: 15, color: trailingColor)),
       ),
     );
   }

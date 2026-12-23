@@ -31,6 +31,16 @@ double parseFormattedAmount(String text) {
   return double.parse(digitsOnly);
 }
 
+/// Appends "000" to whatever digits are already typed — e.g. "7" becomes
+/// "7000" in one tap — so a round number doesn't need three extra key
+/// presses on the plain numeric keyboard.
+void appendThreeZeros(TextEditingController controller) {
+  final digits = controller.text.replaceAll(RegExp(r'[^0-9]'), '');
+  if (digits.isEmpty || digits.length + 3 > _maxDigits) return;
+  final newText = NumberFormat.decimalPattern('id_ID').format(int.parse('${digits}000'));
+  controller.value = TextEditingValue(text: newText, selection: TextSelection.collapsed(offset: newText.length));
+}
+
 class AmountField extends StatelessWidget {
   final TextEditingController controller;
   final String label;
@@ -49,15 +59,9 @@ class AmountField extends StatelessWidget {
     this.focusNode,
   });
 
-  /// Appends "000" to whatever digits are already typed — e.g. "7" becomes
-  /// "7000" in one tap — so a round number doesn't need three extra key
-  /// presses on the plain numeric keyboard.
   void _addThreeZeros() {
-    final digits = controller.text.replaceAll(RegExp(r'[^0-9]'), '');
-    if (digits.isEmpty || digits.length + 3 > _maxDigits) return;
-    final newText = NumberFormat.decimalPattern('id_ID').format(int.parse('${digits}000'));
-    controller.value = TextEditingValue(text: newText, selection: TextSelection.collapsed(offset: newText.length));
-    onChanged?.call(newText);
+    appendThreeZeros(controller);
+    onChanged?.call(controller.text);
   }
 
   @override
@@ -69,7 +73,7 @@ class AmountField extends StatelessWidget {
       keyboardType: TextInputType.number,
       inputFormatters: [ThousandsSeparatorInputFormatter()],
       onChanged: onChanged,
-      style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+      style: const TextStyle(fontSize: 18),
       decoration: InputDecoration(
         labelText: label,
         hintText: hint ?? '0',
@@ -82,7 +86,7 @@ class AmountField extends StatelessWidget {
             child: TextButton(
               onPressed: _addThreeZeros,
               style: TextButton.styleFrom(minimumSize: Size.zero, padding: const EdgeInsets.symmetric(horizontal: 10)),
-              child: const Text('000', style: TextStyle(fontWeight: FontWeight.bold)),
+              child: const Text('000'),
             ),
           ),
         ),
