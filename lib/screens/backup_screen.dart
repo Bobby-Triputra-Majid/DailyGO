@@ -10,6 +10,7 @@ import '../providers/investment_provider.dart';
 import '../providers/titipan_provider.dart';
 import '../providers/wallet_provider.dart';
 import '../utils/backup_service.dart';
+import '../utils/date_period.dart';
 import '../widgets/entry_list.dart';
 
 class BackupScreen extends StatefulWidget {
@@ -35,11 +36,18 @@ class _BackupScreenState extends State<BackupScreen> {
           EntryCard(
             children: [
               EntryRow(
-                icon: Icons.upload_outlined,
+                icon: Icons.save_alt,
                 color: Colors.blue,
-                title: 'Backup Data',
+                title: 'Simpan ke HP',
                 trailing: trailing,
-                onTap: _busy ? null : _export,
+                onTap: _busy ? null : _saveToDevice,
+              ),
+              EntryRow(
+                icon: Icons.share_outlined,
+                color: Colors.indigo,
+                title: 'Bagikan Backup',
+                trailing: trailing,
+                onTap: _busy ? null : _share,
               ),
               EntryRow(
                 icon: Icons.download_outlined,
@@ -55,16 +63,49 @@ class _BackupScreenState extends State<BackupScreen> {
     );
   }
 
-  Future<void> _export() async {
+  /// e.g. "DailyGO_backup_2026-12-25_2300.json".
+  static String _fileName() {
+    final now = nowWib();
+    String two(int n) => n.toString().padLeft(2, '0');
+    return 'DailyGO_backup_${now.year}-${two(now.month)}-${two(now.day)}_${two(now.hour)}${two(now.minute)}.json';
+  }
+
+  /// Asks where to put the file, then writes it there.
+  Future<void> _saveToDevice() async {
     setState(() => _busy = true);
     try {
-      final json = BackupService.exportToJson();
-      final fileName = 'kasku_backup_${DateTime.now().millisecondsSinceEpoch}.json';
-      final file = XFile.fromData(utf8.encode(json), mimeType: 'application/json', name: fileName);
-      await SharePlus.instance.share(ShareParams(files: [file], text: 'Backup data KasKu'));
+      final path = await FilePicker.platform.saveFile(
+        fileName: _fileName(),
+        type: FileType.custom,
+        allowedExtensions: ['json'],
+        bytes: utf8.encode(BackupService.exportToJson()),
+      );
+      if (path != null) _message('Backup tersimpan');
+    } catch (_) {
+      _message('Backup gagal disimpan');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _share() async {
+    setState(() => _busy = true);
+    try {
+      final name = _fileName();
+      final file = XFile.fromData(utf8.encode(BackupService.exportToJson()), mimeType: 'application/json', name: name);
+      await SharePlus.instance.share(ShareParams(
+        files: [file],
+        // XFile.fromData drops its name on Android.
+        fileNameOverrides: [name],
+        text: 'Backup data DailyGO',
+      ));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _message(String text) {
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
   }
 
   Future<void> _import() async {
