@@ -7,6 +7,7 @@ import '../providers/finance_provider.dart';
 import '../providers/wallet_provider.dart';
 import '../utils/currency_formatter.dart';
 import '../utils/grouping.dart';
+import '../widgets/category_bundle.dart';
 import '../widgets/entry_list.dart';
 import '../widgets/gradient_stat_card.dart';
 import '../widgets/transaction_tile.dart';
@@ -274,6 +275,8 @@ class _WalletHistoryScreen extends StatelessWidget {
     final history = walletProvider.historyFor(wallet.id);
     final entries = groupTransactions(history);
     final balance = walletProvider.balanceFor(wallet.id);
+    Widget tile(DisplayEntry e) =>
+        TransactionTile(entry: e, showDate: false, categoryResolver: financeProvider.categoryById);
 
     return Scaffold(
       appBar: AppBar(title: Text(wallet.name)),
@@ -288,8 +291,13 @@ class _WalletHistoryScreen extends StatelessWidget {
             for (final day in splitByDay(entries))
               DaySection(
                 entries: day,
-                tile: (e) =>
-                    TransactionTile(entry: e, showDate: false, categoryResolver: financeProvider.categoryById),
+                tile: tile,
+                rows: CategoryBundle.rows(
+                  bundles: bundleByCategory(day),
+                  categoryResolver: financeProvider.categoryById,
+                  tile: tile,
+                  showDate: false,
+                ),
               ),
         ],
       ),

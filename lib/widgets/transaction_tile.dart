@@ -12,6 +12,19 @@ import 'entry_list.dart';
 import 'grab_trip_breakdown.dart';
 import 'motion.dart';
 
+/// Color and icon of [entry]'s row; trips look like the Grab tab's Bike/Food
+/// bubbles.
+(Color, IconData) entryStyle(DisplayEntry entry, CategoryModel? category) {
+  if (entry.isGrabTrip) {
+    return entry.isGrabFood
+        ? (Colors.deepOrange, Icons.fastfood_outlined)
+        : (Colors.green.shade700, Icons.two_wheeler);
+  }
+  return category == null
+      ? (Colors.grey, Icons.category)
+      : (Color(category.colorValue), iconFromCodePoint(category.iconCodePoint));
+}
+
 class TransactionTile extends StatelessWidget {
   final DisplayEntry entry;
   final CategoryModel? Function(String id) categoryResolver;
@@ -62,14 +75,7 @@ class TransactionTile extends StatelessWidget {
     // (e.g. a Grab trip's fare+tip alongside its admin-fee expense) goes
     // by the net sign instead, since it can legitimately mix both types.
     final isIncome = entry.isGroup ? entry.totalAmount >= 0 : entry.primary.type == TxType.income;
-    // Same icon and color as the Grab tab's Bike/Food bubbles.
-    final (Color, IconData)? grabStyle = !entry.isGrabTrip
-        ? null
-        : entry.isGrabFood
-            ? (Colors.deepOrange, Icons.fastfood_outlined)
-            : (Colors.green.shade700, Icons.two_wheeler);
-    final color = grabStyle?.$1 ?? (primaryCat != null ? Color(primaryCat.colorValue) : Colors.grey);
-    final icon = grabStyle?.$2 ?? (primaryCat != null ? iconFromCodePoint(primaryCat.iconCodePoint) : Icons.category);
+    final (color, icon) = entryStyle(entry, primaryCat);
 
     // groupTitle wins whenever this row actually has a groupId — including
     // a single-transaction "group" (e.g. a Grab trip that's just a fare

@@ -8,6 +8,7 @@ import '../utils/grouping.dart';
 import '../widgets/gradient_stat_card.dart';
 import '../widgets/motion.dart';
 import '../widgets/period_selector.dart';
+import '../widgets/category_bundle.dart';
 import '../widgets/entry_list.dart';
 import '../widgets/transaction_tile.dart';
 import 'add_transaction_screen.dart';
@@ -70,7 +71,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
     if (_query.isNotEmpty) {
       recentTxs = recentTxs.where((t) => t.note != null && t.note!.toLowerCase().contains(_query)).toList();
     }
-    final recent = groupTransactions(recentTxs).take(_query.isEmpty ? 6 : 50).toList();
+    final recentEntries = groupTransactions(recentTxs);
+    // Search results stay one by one, so every match is visible.
+    final recent = _query.isEmpty
+        ? bundleByCategory(recentEntries).take(6).toList()
+        : [for (final e in recentEntries.take(50)) [e]];
 
     // Individual Grab trips/fuel/meals still don't show up one by one on
     // Beranda — but their totals for the period do, as a single "Trip
@@ -217,20 +222,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     EmptyNote(_query.isEmpty ? 'Belum ada transaksi' : 'Tidak ada catatan yang cocok'),
                   if (recent.isNotEmpty)
                     EntryCard(
-                      children: [
-                        for (final e in recent)
-                          TransactionTile(
-                            entry: e,
-                            categoryResolver: provider.categoryById,
-                            onTap: e.isSplitPayment
-                                ? null
-                                : () => Navigator.push(
-                                      context,
-                                      MaterialPageRoute(builder: (_) => AddTransactionScreen(existing: e.primary)),
-                                    ),
-                            onDelete: () => _confirmDelete(context, provider, e),
-                          ),
-                      ],
+                      children: CategoryBundle.rows(
+                        bundles: recent,
+                        categoryResolver: provider.categoryById,
+                        tile: (e) => TransactionTile(
+                          entry: e,
+                          categoryResolver: provider.categoryById,
+                          onTap: e.isSplitPayment
+                              ? null
+                              : () => Navigator.push(
+                                    context,
+                                    MaterialPageRoute(builder: (_) => AddTransactionScreen(existing: e.primary)),
+                                  ),
+                          onDelete: () => _confirmDelete(context, provider, e),
+                        ),
+                      ),
                     ),
                   if (summaryTiles.isNotEmpty) ...[
                     const SizedBox(height: 8),

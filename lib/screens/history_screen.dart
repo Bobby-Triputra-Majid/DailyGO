@@ -7,6 +7,7 @@ import '../utils/currency_formatter.dart';
 import '../utils/date_period.dart';
 import '../utils/grouping.dart';
 import '../utils/icon_catalog.dart';
+import '../widgets/category_bundle.dart';
 import '../widgets/period_selector.dart';
 import '../widgets/entry_list.dart';
 import '../widgets/transaction_tile.dart';
@@ -104,16 +105,29 @@ class _HistoryScreenState extends State<HistoryScreen> {
                   : ListView.builder(
                       padding: const EdgeInsets.only(top: 8, bottom: 16),
                       itemCount: days.length,
-                      itemBuilder: (context, index) => DaySection(
-                        entries: days[index],
-                        tile: (e) => TransactionTile(
-                          entry: e,
-                          showDate: false,
-                          categoryResolver: provider.categoryById,
-                          onTap: e.isSplitPayment ? null : () => _openEntry(context, e),
-                          onDelete: () => _confirmDelete(context, provider, e),
-                        ),
-                      ),
+                      itemBuilder: (context, index) {
+                        Widget tile(DisplayEntry e) => TransactionTile(
+                              entry: e,
+                              showDate: false,
+                              categoryResolver: provider.categoryById,
+                              onTap: e.isSplitPayment ? null : () => _openEntry(context, e),
+                              onDelete: () => _confirmDelete(context, provider, e),
+                            );
+                        return DaySection(
+                          entries: days[index],
+                          tile: tile,
+                          // Searching or picking a category means looking
+                          // for the entries themselves, so show them all.
+                          rows: _query.isNotEmpty || _categoryFilter != null
+                              ? null
+                              : CategoryBundle.rows(
+                                  bundles: bundleByCategory(days[index]),
+                                  categoryResolver: provider.categoryById,
+                                  tile: tile,
+                                  showDate: false,
+                                ),
+                        );
+                      },
                     ),
             ),
           ],

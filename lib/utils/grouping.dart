@@ -65,6 +65,12 @@ class DisplayEntry {
     return isGrabFood ? 'GrabFood' : 'GrabBike';
   }
 
+  /// What [bundleByCategory] puts together: entries of one day with the same
+  /// kind. Null for one that always stands alone.
+  String? get bundleKind => isGrabTrip
+      ? groupTitle
+      : (isGroup || groupId != null ? null : '${primary.type.index} ${primary.categoryId}');
+
   DateTime get date => primary.date;
   String? get groupLabel => primary.groupLabel;
   String? get groupId => primary.groupId;
@@ -110,3 +116,28 @@ List<DisplayEntry> groupTransactions(List<TransactionModel> transactions) {
 /// Total Grab trips across [entries] — a slot entry counts as all the
 /// trips it covers, every other entry as one.
 int totalTrips(Iterable<DisplayEntry> entries) => entries.fold(0, (s, e) => s + e.tripCount);
+
+/// Puts entries of one category on the same day together, at the place of
+/// the first of them, e.g. four Jajan become one list of four. GrabBike and
+/// GrabFood trips each go together too. Anything else (transfers, split
+/// payments) stays on its own.
+/// [entries] must be date-sorted. Only for display: nothing is stored.
+List<List<DisplayEntry>> bundleByCategory(List<DisplayEntry> entries) {
+  final bundles = <List<DisplayEntry>>[];
+  final open = <(int, int, int, String), List<DisplayEntry>>{};
+  for (final e in entries) {
+    final kind = e.bundleKind;
+    if (kind == null) {
+      bundles.add([e]);
+      continue;
+    }
+    final key = (e.date.year, e.date.month, e.date.day, kind);
+    final bundle = open[key];
+    if (bundle != null) {
+      bundle.add(e);
+    } else {
+      bundles.add(open[key] = [e]);
+    }
+  }
+  return bundles;
+}

@@ -316,7 +316,10 @@ class DaySection extends StatelessWidget {
   /// Shows the day's net. Leave off when [entries] may miss some of the day.
   final bool showTotal;
 
-  const DaySection({super.key, required this.entries, required this.tile, this.showTotal = true});
+  /// Replaces the default one [tile] per entry, e.g. to bundle some.
+  final List<Widget>? rows;
+
+  const DaySection({super.key, required this.entries, required this.tile, this.showTotal = true, this.rows});
 
   @override
   Widget build(BuildContext context) {
@@ -354,7 +357,7 @@ class DaySection extends StatelessWidget {
               ],
             ),
           ),
-          EntryCard(children: [for (final e in entries) tile(e)]),
+          EntryCard(children: rows ?? [for (final e in entries) tile(e)]),
         ],
       ),
     );

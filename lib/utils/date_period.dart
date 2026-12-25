@@ -29,20 +29,21 @@ String formatLongDate(DateTime d) => '${dayNames[d.weekday - 1]}, ${d.day} ${lon
 /// The time alone, e.g. "14:05".
 String formatTime(DateTime d) => '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
 
+/// "Hari ini", "Kemarin", or the date.
+String formatDayLabel(DateTime d) {
+  final now = nowWib();
+  final today = DateTime(now.year, now.month, now.day);
+  final day = DateTime(d.year, d.month, d.day);
+  if (day == today) return 'Hari ini';
+  if (day == today.subtract(const Duration(days: 1))) return 'Kemarin';
+  return formatShortDate(d);
+}
+
 /// A relative day label plus the time, e.g. "Hari ini, 14:05" or
 /// "23 Okt 2026, 09:10" — used as a transaction's subtitle when it has no
 /// note, so the day is always clear even in lists that span many days
 /// (like Beranda's "Transaksi Terbaru", which isn't grouped by date).
-String formatDateTimeLabel(DateTime d) {
-  final now = nowWib();
-  final today = DateTime(now.year, now.month, now.day);
-  final day = DateTime(d.year, d.month, d.day);
-  final time = formatTime(d);
-
-  if (day == today) return 'Hari ini, $time';
-  if (day == today.subtract(const Duration(days: 1))) return 'Kemarin, $time';
-  return '${formatShortDate(d)}, $time';
-}
+String formatDateTimeLabel(DateTime d) => '${formatDayLabel(d)}, ${formatTime(d)}';
 
 enum PeriodType { day, week, month, year }
 
