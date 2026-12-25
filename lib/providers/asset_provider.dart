@@ -65,6 +65,12 @@ class AssetProvider extends ChangeNotifier {
     return names;
   }
 
+  /// Everyone who ever owed the user, to pick from when splitting a bill.
+  List<String> get borrowerNames => [
+        for (final name in knownPersonNames)
+          if (debtsForPerson(name).any((d) => d.direction == DebtDirection.theyOweMe)) name,
+      ];
+
   double get totalReceivable => unpaidDebts
       .where((d) => d.direction == DebtDirection.theyOweMe)
       .fold(0.0, (s, d) => s + d.remaining);

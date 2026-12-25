@@ -230,6 +230,45 @@ void main() {
     expect(totalTrips(groupTransactions(finance.allTransactions)), 4);
   });
 
+  testWidgets('pengeluaran dibagi: bagian sendiri dan piutang', (tester) async {
+    Future<void> addPerson(String name) async {
+      await tap(tester, 'Orang lain');
+      await fill(tester, {'Nama Orang': name});
+      await tap(tester, 'Tambah');
+    }
+
+    await pump(tester, const AddTransactionScreen(initialType: TxType.expense, initialCategoryId: 'makan'));
+    await fill(tester, {'Jumlah': '20000', 'Catatan': 'Sosis'});
+    await tap(tester, 'Bagi dengan orang lain');
+    expect(find.text('Pilih orangnya'), findsOneWidget);
+    await addPerson('Sari');
+    expect(find.text('Pengeluaran saya Rp 10.000'), findsOneWidget);
+    await tap(tester, 'Simpan');
+    final debt = HiveBoxes.debts.values.single;
+    expect((debt.personName, debt.amount, debt.note, debt.walletId), ('Sari', 10000.0, 'Sosis', kWalletCash));
+    final spent = HiveBoxes.transactions.values.where((t) => !t.isTransfer).single;
+    expect((spent.amount, spent.categoryId, spent.note), (10000.0, 'makan', 'Sosis (bagi 2)'));
+    expect(balance(kWalletCash), -20000);
+
+    // Bertiga: satu bagian diketik, sisanya tetap rata.
+    await pump(tester, const AddTransactionScreen(initialType: TxType.expense, initialCategoryId: 'makan'));
+    await fill(tester, {'Jumlah': '20000'});
+    await tap(tester, 'Bagi dengan orang lain');
+    await tap(tester, 'Sari');
+    await addPerson('Budi');
+    expect(find.text('Pengeluaran saya Rp 6.668'), findsOneWidget);
+    await fill(tester, {'Piutang Sari': '5000'});
+    expect(find.text('Pengeluaran saya Rp 7.500'), findsOneWidget);
+    await fill(tester, {'Piutang Sari': '20000'});
+    expect(find.text('Isi bagian Budi'), findsOneWidget);
+    await tap(tester, 'Budi');
+    expect(find.text('Bagian orang lain terlalu besar'), findsOneWidget);
+    // Pindah ke Pemasukan: tidak ada yang dibagi.
+    await tap(tester, 'Pemasukan');
+    expect(find.text('Bagi dengan orang lain'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('transaksi baru, transfer, utang, dan BBM', (tester) async {
     await pump(tester, const AddTransactionScreen(initialType: TxType.expense, initialCategoryId: 'makan'));
     expect(find.text('Isi jumlah'), findsOneWidget);

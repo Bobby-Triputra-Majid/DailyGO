@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../data/hive_boxes.dart';
 import '../models/category_model.dart';
+import '../models/debt_model.dart';
 import '../models/transaction_model.dart';
 import '../models/wallet_model.dart';
 import '../providers/asset_provider.dart';
@@ -38,6 +39,20 @@ class AddTransactionScreen extends StatefulWidget {
   State<AddTransactionScreen> createState() => _AddTransactionScreenState();
 }
 
+/// Someone's part of a bill the user paid.
+class _Share {
+  final String name;
+  final amountCtrl = TextEditingController();
+
+  /// What the form filled in; anything else was typed by the user.
+  String filled = '';
+  bool typed = false;
+
+  _Share(this.name);
+
+  double get amount => parseFormattedAmount(amountCtrl.text);
+}
+
 class _AddTransactionScreenState extends State<AddTransactionScreen> {
   late TxType _type;
   late TextEditingController _amountCtrl;
@@ -52,6 +67,11 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
   /// as Pemasukan/Pengeluaran.
   late bool _isTitipan;
   late final bool _wasTitipan;
+  /// Paid for others too: only the user's own part is an expense, the rest
+  /// becomes piutang.
+  bool _split = false;
+  final _shares = <_Share>[];
+
   /// The Autocomplete's own text controller for "Titipan dari siapa?".
   TextEditingController? _personCtrl;
 
@@ -70,13 +90,92 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
     _isTitipan = _isTitipanTx(e) || (e == null && widget.initialTitipan);
     _wasTitipan = _isTitipanTx(e);
     if (e == null && widget.initialTitipan) _type = TxType.income;
-    _amountCtrl.addListener(() => setState(() {}));
+    _amountCtrl.addListener(() => setState(_fillShares));
+  }
+
+  bool get _splitting => _split && _type == TxType.expense && widget.existing == null && !_isTitipan;
+
+  double get _ownPart => parseFormattedAmount(_amountCtrl.text) - _shares.fold(0.0, (s, e) => s + e.amount);
+
+  /// Spreads what's left evenly over the user and everyone whose part wasn't
+  /// typed in. Rupiah that don't divide are the user's.
+  void _fillShares() {
+    final open = _shares.where((s) => !s.typed).toList();
+    final left = parseFormattedAmount(_amountCtrl.text) -
+        _shares.where((s) => s.typed).fold(0.0, (sum, s) => sum + s.amount);
+    final each = left <= 0 ? 0.0 : (left / (open.length + 1)).floorToDouble();
+    for (final s in open) {
+      s.filled = each <= 0 ? '' : formatPlainThousands(each);
+      s.amountCtrl.text = s.filled;
+    }
+  }
+
+  void _addShare(String name) {
+    if (_shares.any((s) => s.name.toLowerCase() == name.toLowerCase())) return;
+    final share = _Share(name);
+    share.amountCtrl.addListener(() {
+      // Also called when only the cursor moves, or by [_fillShares].
+      if (share.amountCtrl.text == share.filled) return;
+      setState(() {
+        share.typed = true;
+        share.filled = share.amountCtrl.text;
+        _fillShares();
+      });
+    });
+    setState(() {
+      _shares.add(share);
+      _fillShares();
+    });
+  }
+
+  void _removeShare(_Share share) {
+    setState(() {
+      _shares.remove(share);
+      _fillShares();
+    });
+    // Its field is still on screen until the next frame.
+    WidgetsBinding.instance.addPostFrameCallback((_) => share.amountCtrl.dispose());
+  }
+
+  Future<void> _askName() async {
+    dropFocus(context);
+    var typed = '';
+    final name = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Nama Orang'),
+        content: TextField(
+          key: const ValueKey('Nama Orang'),
+          autofocus: true,
+          textCapitalization: TextCapitalization.words,
+          onChanged: (v) => typed = v,
+          onSubmitted: (v) => Navigator.pop(ctx, v),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
+          TextButton(onPressed: () => Navigator.pop(ctx, typed), child: const Text('Tambah')),
+        ],
+      ),
+    );
+    if (mounted && name != null && name.trim().isNotEmpty) _addShare(name.trim());
+  }
+
+  String? get _splitProblem {
+    if (!_splitting) return null;
+    if (_shares.isEmpty) return 'Pilih orangnya';
+    for (final s in _shares) {
+      if (s.amount <= 0) return 'Isi bagian ${s.name}';
+    }
+    return _ownPart <= 0 ? 'Bagian orang lain terlalu besar' : null;
   }
 
   @override
   void dispose() {
     _amountCtrl.dispose();
     _noteCtrl.dispose();
+    for (final s in _shares) {
+      s.amountCtrl.dispose();
+    }
     super.dispose();
   }
 
@@ -112,7 +211,7 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
       bar: SaveBar(
         problem: parseFormattedAmount(_amountCtrl.text) <= 0
             ? 'Isi jumlah'
-            : (!_isTitipan && _category == null ? 'Pilih kategori' : null),
+            : (!_isTitipan && _category == null ? 'Pilih kategori' : _splitProblem),
         onSave: () => _save(context, provider),
       ),
       children: [
@@ -177,6 +276,66 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
               WalletRow(wallets: wallets, value: _walletId, onChanged: (v) => setState(() => _walletId = v)),
             FormTextField(controller: _noteCtrl),
           ],
+        ),
+        Reveal(
+          open: !isEdit && !_isTitipan && _type == TxType.expense,
+          child: _splitCard,
+        ),
+      ],
+    );
+  }
+
+  Widget _splitCard() {
+    final names = context.watch<AssetProvider>().borrowerNames;
+    _Share? shareOf(String name) =>
+        _shares.where((s) => s.name.toLowerCase() == name.toLowerCase()).firstOrNull;
+    return FormCard(
+      children: [
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          value: _split,
+          onChanged: (v) => setState(() => _split = v),
+          title: const Text('Bagi dengan orang lain', style: TextStyle(fontSize: 15)),
+        ),
+        Reveal(
+          open: _split,
+          child: () => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Wrap(
+                spacing: 8,
+                children: [
+                  for (final name in [
+                    ...names,
+                    for (final s in _shares)
+                      if (!names.any((n) => n.toLowerCase() == s.name.toLowerCase())) s.name,
+                  ])
+                    FilterChip(
+                      label: Text(name),
+                      selected: shareOf(name) != null,
+                      visualDensity: VisualDensity.compact,
+                      shape: const StadiumBorder(),
+                      onSelected: (_) {
+                        final share = shareOf(name);
+                        share == null ? _addShare(name) : _removeShare(share);
+                      },
+                    ),
+                  ActionChip(
+                    avatar: const Icon(Icons.add, size: 16),
+                    label: const Text('Orang lain'),
+                    visualDensity: VisualDensity.compact,
+                    shape: const StadiumBorder(),
+                    onPressed: _askName,
+                  ),
+                ],
+              ),
+              for (final s in _shares)
+                MoneyRow(key: ObjectKey(s), label: 'Piutang ${s.name}', controller: s.amountCtrl),
+              if (_shares.isNotEmpty && _ownPart > 0)
+                FormHint('Pengeluaran saya ${formatRupiah(_ownPart)}'),
+            ],
+          ),
         ),
       ],
     );
@@ -247,17 +406,33 @@ class _AddTransactionScreenState extends State<AddTransactionScreen> {
       tx.walletId = _walletId;
       await assets.updateTransaction(tx, oldAmount, provider);
     } else {
+      final typedNote = _noteCtrl.text.trim();
+      final splitLabel = 'bagi ${_shares.length + 1}';
+      final note = _splitting ? (typedNote.isEmpty ? splitLabel : '$typedNote ($splitLabel)') : typedNote;
+      final assets = context.read<AssetProvider>();
+      final shares = _splitting ? [..._shares] : const <_Share>[];
       final tx = TransactionModel(
         id: provider.generateId(),
         type: _type,
-        amount: amount,
+        amount: _splitting ? _ownPart : amount,
         categoryId: categoryId,
         date: _date,
-        note: _noteCtrl.text.trim().isEmpty ? null : _noteCtrl.text.trim(),
+        note: note.isEmpty ? null : note,
         walletId: _walletId,
         isTransfer: _isTitipan,
       );
       await provider.addTransaction(tx);
+      for (final s in shares) {
+        await assets.addDebt(
+          personName: s.name,
+          amount: s.amount,
+          direction: DebtDirection.theyOweMe,
+          date: _date,
+          walletId: _walletId,
+          financeProvider: provider,
+          note: typedNote.isEmpty ? _category?.name : typedNote,
+        );
+      }
     }
     if (context.mounted) Navigator.pop(context);
   }
