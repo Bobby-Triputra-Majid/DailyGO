@@ -499,7 +499,21 @@ void main() {
       );
       if (note == 'Sudah') await assets.markDebtPaid(d, finance);
     }
+    for (var i = 0; i < 2; i++) {
+      await assets.addDebt(
+        personName: 'Budi',
+        amount: 1000,
+        direction: DebtDirection.theyOweMe,
+        date: DateTime(2026, 12, 13),
+        walletId: kWalletCash,
+        financeProvider: finance,
+      );
+    }
     await _tapNav(tester, 'Utang');
+    // Yang lunas tidak ikut dihitung, dan tiap tab menghitung sisinya sendiri.
+    expect(find.text('1 transaksi'), findsOneWidget);
+    await _tapText(tester, 'Piutang');
+    expect(find.text('2 transaksi'), findsOneWidget);
     await _tapText(tester, 'Budi');
     expect(find.text('Belum'), findsOneWidget);
     expect(find.text('Sudah'), findsNothing);

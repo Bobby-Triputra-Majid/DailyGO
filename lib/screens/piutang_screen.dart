@@ -228,6 +228,11 @@ class _PersonBubble extends StatelessWidget {
       DebtDirection.iOweThem => -summary.unpaidPayable,
       null => summary.net,
     };
+    // Only what's still open on this side, like the amount next to it. In
+    // Riwayat everything is paid, so there it's all of them.
+    final count = direction == null
+        ? summary.entries.length
+        : summary.entries.where((d) => !d.isPaid && d.direction == direction).length;
     final initial = summary.personName.isNotEmpty ? summary.personName[0].toUpperCase() : '?';
 
     String trailingText;
@@ -268,7 +273,7 @@ class _PersonBubble extends StatelessWidget {
           child: Text(initial, style: TextStyle(fontSize: 18, color: colorScheme.onPrimaryContainer)),
         ),
         title: summary.personName,
-        subtitle: '${summary.entries.length} transaksi',
+        subtitle: '$count transaksi',
         trailing: Text(trailingText, style: TextStyle(fontSize: 15, color: trailingColor)),
       ),
     );
